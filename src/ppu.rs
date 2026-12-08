@@ -96,12 +96,12 @@
 //! *Pixel FIFO*, *OAM DMA Transfer*, *Palettes*. No emulator source was
 //! consulted.
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
-use core::fmt;
 
 use crate::core::device::{Device, DeviceClass, Initiator, RealizeCtx, ResetKind};
 use crate::core::error::{BusError, Error, Result};

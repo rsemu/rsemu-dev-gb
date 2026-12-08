@@ -17,7 +17,7 @@ pub static GAMEBOY: CatalogEntry = CatalogEntry {
     name: "gameboy",
     summary: "Nintendo Game Boy (DMG, 1989): SM83 at 4.194304 MHz, 160x144 LCD",
     media: &["cart"],
-    source: include_str!("../../../machines/gameboy.machine"),
+    source: include_str!("../machines/gameboy.machine"),
 };
 
 /// Add this family's boards, chip templates and built-in images to `c`, and

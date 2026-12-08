@@ -45,10 +45,10 @@
 //! [Pan Docs](https://gbdev.io/pandocs/) (CC0), *Joypad Input*. No emulator
 //! source was consulted.
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
-use core::fmt;
 
 use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
 use crate::core::error::{BusError, Error, Result};
@@ -401,7 +401,7 @@ pub mod pads {
     ///
     /// # Errors
     ///
-    /// [`crate::Error::Config`] if another kind of host object already holds
+    /// [`crate::core::Error::Config`] if another kind of host object already holds
     /// that name.
     pub fn open(hosts: &HostObjects, name: &str) -> Result<Arc<GbPad>> {
         hosts.open(KIND, name, GbPad::new)
@@ -450,7 +450,7 @@ pub mod pads {
     /// means something that is not a [`GbPad`] is filed under `pad` — two
     /// modules claiming one kind name, which the seal reports rather than
     /// guesses at.
-    fn make_sink(object: &Arc<dyn core::any::Any + Send + Sync>) -> Option<Arc<dyn InputSink>> {
+    fn make_sink(object: &Arc<dyn ::core::any::Any + Send + Sync>) -> Option<Arc<dyn InputSink>> {
         Some(sink(&Arc::clone(object).downcast::<GbPad>().ok()?))
     }
 

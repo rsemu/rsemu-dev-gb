@@ -57,10 +57,10 @@
 //! and *Audio Details*, plus Gekkio's *Game Boy: Complete Technical Reference*
 //! for the overflow delay's four cycles. No emulator source was consulted.
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
-use core::fmt;
 
 use crate::core::device::{Device, DeviceClass, RealizeCtx, ResetKind};
 use crate::core::error::{BusError, Error, Result};
