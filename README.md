@@ -1,5 +1,10 @@
 # rsemu-dev-gb
 
+[![CI](https://github.com/rsemu/rsemu-dev-gb/actions/workflows/ci.yml/badge.svg)](https://github.com/rsemu/rsemu-dev-gb/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/rsemu-dev-gb.svg)](https://crates.io/crates/rsemu-dev-gb)
+[![docs.rs](https://img.shields.io/docsrs/rsemu-dev-gb)](https://docs.rs/rsemu-dev-gb)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Game Boy hardware and boards for the rsemu emulator.
 
 Part of [rsemu](https://github.com/rsemu/rsemu), a multiplatform emulator in
