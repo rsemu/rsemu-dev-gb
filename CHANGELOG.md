@@ -10,6 +10,23 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.0](https://github.com/rsemu/rsemu-dev-gb/compare/v0.1.0...v0.2.0) - 2026-12-11
+
+### Added
+
+- *(cli)* keep a cartridge's battery save between runs
+- *(nvram)* keep an MBC3's clock in its battery save
+- *(nvram)* publish a cartridge's battery RAM for a front end to keep
+
+### Fixed
+
+- *(dev-gb)* answer the clock's next event without the bank lock
+- *(dev-gb)* keep battery RAM and the clock through a power cycle
+
+### Other
+
+- start the 0.2 series with rsemu-core 0.2
+- ask for every rsemu crate at 0.2
 ## [0.1.0](https://github.com/rsemu/rsemu-dev-gb/releases/tag/v0.1.0) - 2026-12-09
 
 ### Added
