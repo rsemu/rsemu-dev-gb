@@ -19,7 +19,7 @@ attribution burden at all.
 ## Implementation notes
 
 - The CPU is an **SM83**, not a Z80 and not an 8080 — see
-  [`../cpu/z80-sm83.md`](../cpu/z80-sm83.md).
+  [`../cpu/z80-sm83.md`](https://github.com/rsemu/rsemu-cpu-z80/blob/master/docs/cpu/z80-sm83.md).
 - PPU mode timing varies with sprite count and window state; the "mode 3
   extension" behaviour is what the accuracy suites actually test.
 - MBC1's multicart wiring and MBC3's RTC are the two mappers that need care.
@@ -73,4 +73,4 @@ today. `src/dev/gb/cart.rs` has the reasoning.
 ## Validation
 
 Mooneye test suite (MIT — verified) and blargg's Game Boy ROMs. See
-[`../testing/conformance-suites.md`](../testing/conformance-suites.md).
+[`../testing/conformance-suites.md`](https://github.com/rsemu/rsemu/blob/master/docs/testing/conformance-suites.md).
