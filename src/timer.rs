@@ -168,30 +168,25 @@ impl Default for Regs {
 }
 
 impl Regs {
-    /// The input to the `TIMA` edge detector as it stands.
-    fn edge_input(&self) -> bool {
-        self.tac & 0x04 != 0 && self.counter & selected_bit(self.tac) != 0
+    /// The signal after the clock selector and enable gate on DMG
+    /// (Pan Docs, *Timer Obscure Behaviour*, “Timer Global Circuit”).
+    fn edge_input(tac: u8, counter: u16) -> bool {
+        tac & 0x04 != 0 && counter & selected_bit(tac) != 0
     }
 
-    /// Re-evaluate the edge detector after something changed the counter or
-    /// `TAC`, incrementing `TIMA` on a falling edge.
-    ///
-    /// Returns whether `TIMA` overflowed. This is the *only* path that
-    /// increments `TIMA`, which is what makes the `DIV`-write and `TAC`-change
-    /// side effects fall out rather than needing to be written down.
-    fn settle_edge(&mut self) -> bool {
-        let now = self.edge_input();
+    /// Re-evaluate the edge detector after the divider or `TAC` changes.
+    /// An overflow only starts the reload delay. The interrupt comes from
+    /// the reload itself, including when a register write caused the edge.
+    fn settle_edge(&mut self) {
+        let now = Self::edge_input(self.tac, self.counter);
         let falling = self.edge && !now;
         self.edge = now;
-        if !falling {
-            return false;
+        if falling {
+            self.tima = self.tima.wrapping_add(1);
+            if self.tima == 0 {
+                self.reload = RELOAD_DELAY;
+            }
         }
-        self.tima = self.tima.wrapping_add(1);
-        if self.tima == 0 {
-            self.reload = RELOAD_DELAY;
-            return true;
-        }
-        false
     }
 }
 
@@ -466,16 +461,13 @@ impl GbTimer {
         read_reg(&regs, index)
     }
 
-    /// Write one register by index, 0-3, without catching up — for a test.
+    /// Set a register at the current instant for a test. For a CPU write
+    /// spanning a bus cycle, use the register region.
     pub fn write_register(&self, index: u8, value: u8) {
+        let mut regs = self.shared.regs.lock();
         let now = self.shared.tick.load(Ordering::Relaxed);
-        let irq = {
-            let mut regs = self.shared.regs.lock();
-            let out = write_reg(&mut regs, index, value, now);
-            self.shared.publish(&regs, now);
-            out
-        };
-        self.shared.drive(irq, 0);
+        write_reg(&mut regs, index, value, now);
+        self.shared.publish(&regs, now);
     }
 }
 
@@ -492,13 +484,10 @@ fn read_reg(regs: &Regs, index: u8) -> u8 {
     }
 }
 
-/// Returns whether the write itself made `TIMA` overflow — which a `DIV` write
-/// or a `TAC` change genuinely can, through the falling-edge detector.
-///
 /// `now` is the tick the write is being made on, which is what separates the
 /// two halves of the overflow: the four clocks of *delay* after `TIMA` wrapped,
 /// and the one clock on which the reload from `TMA` actually happens.
-fn write_reg(regs: &mut Regs, index: u8, value: u8, now: u64) -> bool {
+fn write_reg(regs: &mut Regs, index: u8, value: u8, now: u64) {
     // The reload is a load from `TMA` onto `TIMA`, and on the clock it happens
     // that path owns the register. Pan Docs, *Timer Obscure Behaviour*: a write
     // to `TIMA` on that clock is ignored, and a write to `TMA` on it lands in
@@ -508,7 +497,7 @@ fn write_reg(regs: &mut Regs, index: u8, value: u8, now: u64) -> bool {
         0 => {
             // Any value resets all sixteen bits, not just the visible byte.
             regs.counter = 0;
-            regs.settle_edge()
+            regs.settle_edge();
         }
         1 => {
             if !reloading {
@@ -517,18 +506,16 @@ fn write_reg(regs: &mut Regs, index: u8, value: u8, now: u64) -> bool {
                 regs.tima = value;
                 regs.reload = 0;
             }
-            false
         }
         2 => {
             regs.tma = value;
             if reloading {
                 regs.tima = value;
             }
-            false
         }
         _ => {
             regs.tac = value & 0x07;
-            regs.settle_edge()
+            regs.settle_edge();
         }
     }
 }
@@ -566,18 +553,20 @@ impl MemOps for TimerPort {
             return Err(BusError::BadAccess);
         }
         self.shared.sync(attrs);
+        let mut regs = self.shared.regs.lock();
         let now = self.shared.tick.load(Ordering::Relaxed);
-        let irq = {
-            let mut regs = self.shared.regs.lock();
-            let out = write_reg(&mut regs, offset as u8, *value, now);
-            self.shared.publish(&regs, now);
-            out
-        };
-        // The re-entrancy contract: act outward only once the lock is released.
-        // Note this cannot fire the interrupt itself — the overflow starts the
-        // reload delay, and the request comes four clocks later, from
-        // `advance_locked`.
-        let _ = irq;
+        // The SM83 publishes the end of the write cycle. Catch-up has
+        // therefore already advanced the divider across the closing edge.
+        // When TAC opens the gate during this cycle, its new tap was live
+        // immediately before that edge (Gekkio, timer/rapid_toggle). Feed
+        // that level into the same detector as every other divider tick.
+        // An already-open gate saw the tick in catch-up and must not replay
+        // it. At power-on there is no preceding clock to sample.
+        if offset == 3 && now != 0 && regs.tac & 0x04 == 0 {
+            regs.edge = Regs::edge_input(*value, regs.counter.wrapping_sub(1));
+        }
+        write_reg(&mut regs, offset as u8, *value, now);
+        self.shared.publish(&regs, now);
         Ok(())
     }
 
@@ -653,7 +642,7 @@ impl Device for GbTimer {
         // The edge detectors start from the counter they are now looking at,
         // rather than from zero, or the first tick after a reset looks like an
         // edge that never happened.
-        regs.edge = regs.edge_input();
+        regs.edge = Regs::edge_input(regs.tac, regs.counter);
         regs.apu_edge = regs.counter & DIV_APU_BIT != 0;
         self.shared.publish(&regs, now);
     }

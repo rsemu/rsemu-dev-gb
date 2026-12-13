@@ -384,10 +384,9 @@ const MOONEYE_FAIL: [u8; 6] = [0x42; 6];
 /// fails the test, so a regression in a passing ROM is a build break while the
 /// remaining failures stay visible.
 ///
-/// Three of them are the same fact: rsemu ships no boot ROM, because the DMG's
-/// is 256 bytes of Nintendo's copyrighted code and vendoring it is not ours to
-/// do (`ROADMAP.md` §1). Post-boot register values substitute, and these three
-/// measure things a *table* of post-boot values cannot carry.
+/// The remaining three depend on the DMG boot ROM. We ship none because it
+/// contains Nintendo's copyrighted code (`ROADMAP.md` §1). These tests probe
+/// state beyond the documented post-boot register values supplied here.
 const MOONEYE_LEDGER: &[(&str, &str)] = &[
     (
         "boot_div-dmgABCmgb.gb",
@@ -406,20 +405,6 @@ const MOONEYE_LEDGER: &[(&str, &str)] = &[
         "no boot ROM: this measures the serial shift clock's phase against \
          the divider at handover, which is a consequence of how long the \
          boot ROM ran rather than a value anything publishes.",
-    ),
-    (
-        "timer/rapid_toggle.gb",
-        "one missing increment out of sixteen. The ROM starts and stops the \
-         timer every 17 machine cycles and counts on the falling edges that \
-         produces; ours takes the interrupt one instruction later than \
-         hardware (`BC` = $FFD8 against $FFD9). Traced to iteration 29 of \
-         its loop, where the enabling write lands exactly on the divider \
-         bit's falling edge: four clocks earlier and the edge falls inside \
-         the window the timer is enabled for, which is the increment we do \
-         not make. Whether the write should see the counter four clocks \
-         earlier is a question about the whole write path, and fitting the \
-         offset would defeat the rest of the group rather than pass this \
-         one.",
     ),
 ];
 

@@ -513,6 +513,97 @@ fn tima_counts_at_the_rate_tac_selects() {
 }
 
 #[test]
+fn opening_tac_samples_the_divider_edge_in_the_write_cycle() {
+    for (tac, period) in [(4, 1024), (5, 16), (6, 64), (7, 256)] {
+        for when in [period - 4, period, period + 4] {
+            let timer = GbTimer::new();
+            let region = Device::region(&timer, super::timer::REGISTER_REGION).expect("timer");
+            timer.advance_by(when);
+            io(&region)
+                .write(3, &[tac], MemAttrs::DEFAULT)
+                .expect("TAC");
+            assert_eq!(
+                timer.tima(),
+                u8::from(when == period),
+                "TAC={tac} at {when}"
+            );
+            // The divider still runs at its original phase.
+            timer.advance_to(2 * period);
+            assert_eq!(timer.tima(), if when > period { 1 } else { 2 });
+        }
+    }
+}
+
+#[test]
+fn tac_writes_do_not_repeat_a_fall_seen_by_an_enabled_timer() {
+    for value in [0x01, 0x05] {
+        let timer = GbTimer::new();
+        let region = Device::region(&timer, super::timer::REGISTER_REGION).expect("timer");
+        io(&region)
+            .write(3, &[0x05], MemAttrs::DEFAULT)
+            .expect("enable");
+        assert_eq!(timer.tima(), 0, "power-on is not a divider wrap");
+        timer.advance_by(16);
+        io(&region)
+            .write(3, &[value], MemAttrs::DEFAULT)
+            .expect("TAC");
+        assert_eq!(timer.tima(), 1);
+    }
+}
+
+#[test]
+fn an_overflow_at_the_gate_still_waits_for_reload_to_request_the_interrupt() {
+    use rsemu_core::wire::{Level, Wire, WireId, WireIdAllocator, WireSink, WireSource};
+
+    #[derive(Debug, Default)]
+    struct Pulses(rsemu_core::sync::Mutex<u32>);
+    impl WireSink for Pulses {
+        fn set_level(&self, _src: WireId, _line: u32, level: Level) {
+            if level.is_high() {
+                *self.0.lock() += 1;
+            }
+        }
+    }
+
+    for opening in [true, false] {
+        let timer = GbTimer::new();
+        let id = WireIdAllocator::new().alloc();
+        let sink = Arc::new(Pulses::default());
+        let wire = Wire::builder()
+            .source(id)
+            .sink(Arc::clone(&sink) as Arc<dyn WireSink>, 0)
+            .build_shared();
+        timer.attach_irq(WireSource::new(wire, id));
+        timer.write_register(2, 0x37);
+        timer.write_register(1, 0xff);
+        if opening {
+            // The full divider wraps as the gate opens.
+            timer.advance_by(1 << 16);
+            let region = Device::region(&timer, super::timer::REGISTER_REGION).expect("timer");
+            io(&region)
+                .write(3, &[5], MemAttrs::DEFAULT)
+                .expect("enable");
+        } else {
+            // Closing a high gate at the current instant also makes a fall.
+            timer.write_register(3, 5);
+            timer.advance_by(8);
+            timer.write_register(3, 1);
+        }
+        assert_eq!(timer.tima(), 0);
+        assert_eq!(timer.next_event(), Device::current_tick(&timer) + 4);
+        timer.advance_by(3);
+        assert_eq!(*sink.0.lock(), 0);
+        let restored = GbTimer::new();
+        round_trip(&timer, &restored, "timer");
+        timer.advance_by(1);
+        restored.advance_by(1);
+        assert_eq!(*sink.0.lock(), 1);
+        assert_eq!(timer.tima(), 0x37);
+        assert_eq!(restored.tima(), timer.tima());
+    }
+}
+
+#[test]
 fn a_div_write_can_clock_tima_through_the_falling_edge_detector() {
     // The famous one. With TAC = $05 the selected bit is bit 3, so a counter of
     // 8 has it set; zeroing the counter drops that bit, and a falling edge is a
