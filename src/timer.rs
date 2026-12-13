@@ -62,17 +62,17 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 
-use crate::core::device::{Device, DeviceClass, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::Props;
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::props::Props;
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, MemAttrs, MemOps, MemResult, Region as MmioRegion, RegionRef,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireSource};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireSource};
 
 /// Where the register block sits in the CPU's address space.
 pub const REGISTER_BASE: u64 = 0xff04;
@@ -233,7 +233,7 @@ impl Shared {
     /// consecutive events *nothing changes*, so a read that lands in the gap is
     /// correct even though the device has not been advanced to the exact tick.
     /// It is also the deadline a running core's
-    /// [`TickCursor`](crate::core::sched::TickCursor) watches, which is how the
+    /// [`TickCursor`](rsemu_core::sched::TickCursor) watches, which is how the
     /// timer's own interrupt lands on the cycle it is due on rather than at the
     /// end of the quantum.
     fn compute_next_event(&self, regs: &Regs, now: u64) -> u64 {
@@ -600,7 +600,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register(reg: &mut rsemu_core::Registry) -> Result<()> {
     reg.add(&CLASS)
 }
 
@@ -715,14 +715,14 @@ impl Device for GbTimer {
     }
 }
 
-impl crate::machine::Instance for GbTimer {}
+impl rsemu_core::machine::Instance for GbTimer {}
 
 /// Bind [`CLASS`] into the machine graph.
 ///
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| {
         Ok(Arc::new(GbTimer::from_props(props)?))
     })
@@ -730,8 +730,8 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 
 /// What the validator should know about `gb.timer`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir};
     ClassSchema::new(CLASS.name)
         .port(IRQ_PIN, PortDir::Out)
         .port(DIV_APU_PIN, PortDir::Out)

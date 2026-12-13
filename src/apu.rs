@@ -16,7 +16,7 @@
 //! that any write to `$FF04` resets (Pan Docs, *Audio Details*).
 //!
 //! So this device does not generate that clock. It takes it, on the
-//! [`DIV_APU_PIN`] input, from [`crate::dev::gb::timer`], and the machine file
+//! [`DIV_APU_PIN`] input, from [`crate::timer`], and the machine file
 //! wires the two together. Writing `$FF04` is therefore audible — it shifts the
 //! phase of every envelope in the machine — which is a genuine cross-device
 //! relationship the wire graph expresses without `core::` learning what a Game
@@ -70,17 +70,17 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
-use crate::core::error::{BusError, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::error::{BusError, Result};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, MemAttrs, MemOps, MemResult, Region as MmioRegion, RegionRef,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicBool, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{FanIn, Level, Resolve, WireId, WireSink};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicBool, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{FanIn, Level, Resolve, WireId, WireSink};
 
 /// Where the register block starts.
 pub const REGISTER_BASE: u64 = 0xff10;
@@ -1067,7 +1067,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register(reg: &mut rsemu_core::Registry) -> Result<()> {
     reg.add(&CLASS)
 }
 
@@ -1203,7 +1203,7 @@ impl Device for GbApu {
         engine.ch3.sample = r.read_u8()?;
         let ram = r.read_bytes()?;
         if ram.len() != 16 {
-            return Err(crate::core::Error::State(String::from(
+            return Err(rsemu_core::Error::State(String::from(
                 "the sound unit's snapshot has the wrong wave-RAM size",
             )));
         }
@@ -1258,21 +1258,21 @@ impl Device for GbApu {
     }
 }
 
-impl crate::machine::Instance for GbApu {}
+impl rsemu_core::machine::Instance for GbApu {}
 
 /// Bind [`CLASS`] into the machine graph.
 ///
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| Ok(Arc::new(GbApu::from_props(props)?)))
 }
 
 /// What the validator should know about `gb.apu`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS.name)
         .prop(PropSchema::new("record", ValueKind::Bool))
         .port(DIV_APU_PIN, PortDir::In)

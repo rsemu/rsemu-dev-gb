@@ -48,8 +48,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use std::path::{Path, PathBuf};
 
-use crate::core::state::{MachineShape, Migrations, Source, StateReader, StateWriter};
-use crate::machine::{Catalog, Machine};
+use rsemu_core::machine::{Catalog, Machine};
+use rsemu_core::state::{MachineShape, Migrations, Source, StateReader, StateWriter};
 
 /// The master gate.
 const GATE: &str = "RSEMU_CONFORMANCE";
@@ -165,7 +165,7 @@ fn chunk_of(machine: &Machine, path: &str) -> Option<Vec<u8>> {
 fn verdict_registers(machine: &Machine) -> Option<[u8; 6]> {
     let data = chunk_of(machine, "cpu")?;
     // `cpu.sm83` writes A, F, B, C, D, E, H, L in that order.
-    let mut r = crate::core::state::ChunkReader::new(&data);
+    let mut r = rsemu_core::state::ChunkReader::new(&data);
     let mut byte = || r.read_u8().ok();
     let _a = byte()?;
     let _f = byte()?;
@@ -175,7 +175,7 @@ fn verdict_registers(machine: &Machine) -> Option<[u8; 6]> {
 /// Everything the serial port has sent.
 fn serial_transcript(machine: &Machine) -> Option<String> {
     let data = chunk_of(machine, "link")?;
-    let mut r = crate::core::state::ChunkReader::new(&data);
+    let mut r = rsemu_core::state::ChunkReader::new(&data);
     // `gb.serial` writes SB, SC, the remaining clocks, its tick, then the
     // transcript.
     let _sb = r.read_u8().ok()?;
@@ -201,7 +201,7 @@ fn serial_transcript(machine: &Machine) -> Option<String> {
 /// layout change fails a test instead of a suite.
 fn frames(machine: &Machine) -> Option<u64> {
     let data = chunk_of(machine, "ppu")?;
-    let mut r = crate::core::state::ChunkReader::new(&data);
+    let mut r = rsemu_core::state::ChunkReader::new(&data);
     let _vram = r.read_bytes().ok()?;
     let _oam = r.read_bytes().ok()?;
     let _fb = r.read_bytes().ok()?;
@@ -284,15 +284,15 @@ fn run(machine: &mut Machine, limit_frames: u64, mut stop: impl FnMut(&Machine) 
 /// (`cpu::sm83::conformance`), where the timer is advanced in step with the
 /// processor, and failed on the assembled machine. The cause was the
 /// intra-quantum staleness `ROADMAP.md` §4.2 used to record as outstanding: a
-/// [`LazyHandle`](crate::core::sched::LazyHandle) caught a device up only to
+/// [`LazyHandle`](rsemu_core::sched::LazyHandle) caught a device up only to
 /// the tick the *scheduler* had published, which is the start of the current
 /// quantum, so an instruction reading the timer read one that was up to five
 /// machine cycles behind. `instr_timing` measures the timer against single
 /// instructions, which is exactly that bias.
 ///
-/// [`TickCursor`](crate::core::sched::TickCursor) closed it: the SM83 now
+/// [`TickCursor`](rsemu_core::sched::TickCursor) closed it: the SM83 now
 /// publishes its machine-cycle counter as it executes
-/// ([`Sm83::attach_cursor`](crate::cpu::sm83::Sm83::attach_cursor)) and every
+/// ([`Sm83::attach_cursor`](rsemu_cpu_sm83::Sm83::attach_cursor)) and every
 /// lazily-advanced device is converted onto that cycle through the oscillator
 /// tree they share. The entry came out when that landed, and nothing has gone
 /// back in.
@@ -329,7 +329,7 @@ fn blargg_on_the_shipped_machine() {
                 continue;
             }
         };
-        machine.reset(crate::core::device::ResetKind::Cold);
+        machine.reset(rsemu_core::device::ResetKind::Cold);
         run(&mut machine, limit, |m| {
             let text = serial_transcript(m).unwrap_or_default();
             text.contains("Passed") || text.contains("Failed")
@@ -520,7 +520,7 @@ fn mooneye_acceptance_on_the_shipped_machine() {
                 continue;
             }
         };
-        machine.reset(crate::core::device::ResetKind::Cold);
+        machine.reset(rsemu_core::device::ResetKind::Cold);
         run(&mut machine, limit, |m| {
             matches!(
                 verdict_registers(m),
@@ -588,7 +588,7 @@ fn the_harness_reads_a_synthetic_roms_serial_output() {
     ];
     let rom = super::cart::synthetic_image(2, 0x00, 0x00, program);
     let mut machine = machine_for(&rom).expect("the shipped machine builds");
-    machine.reset(crate::core::device::ResetKind::Cold);
+    machine.reset(rsemu_core::device::ResetKind::Cold);
     let done = run(&mut machine, 4, |m| {
         serial_transcript(m).unwrap_or_default() == "Hi"
     });
@@ -610,7 +610,7 @@ fn the_harness_reads_the_register_file_and_the_frame_counter() {
     ];
     let rom = super::cart::synthetic_image(2, 0x00, 0x00, program);
     let mut machine = machine_for(&rom).expect("the shipped machine builds");
-    machine.reset(crate::core::device::ResetKind::Cold);
+    machine.reset(rsemu_core::device::ResetKind::Cold);
     let done = run(&mut machine, 4, |m| {
         verdict_registers(m) == Some(MOONEYE_PASS)
     });
@@ -689,7 +689,7 @@ fn the_mode_0_interrupt_reaches_the_cpu_on_the_machine_cycle_it_rises_in() {
         for (n, want) in [(first_new - 1, 0x41u8), (first_new, 0x42)] {
             let rom = hblank_to_ly_rom(scx, 41 + n);
             let mut machine = machine_for(&rom).expect("the shipped machine builds");
-            machine.reset(crate::core::device::ResetKind::Cold);
+            machine.reset(rsemu_core::device::ResetKind::Cold);
             let done = run(&mut machine, 8, |m| {
                 verdict_registers(m).is_some_and(|r| r[1] == 0x99)
             });

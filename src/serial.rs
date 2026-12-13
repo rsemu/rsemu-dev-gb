@@ -45,17 +45,17 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, MemAttrs, MemOps, MemResult, Region as MmioRegion, RegionRef,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireSource};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireSource};
 
 /// Where the two registers sit in the CPU's address space.
 pub const REGISTER_BASE: u64 = 0xff01;
@@ -394,7 +394,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register(reg: &mut rsemu_core::Registry) -> Result<()> {
     reg.add(&CLASS)
 }
 
@@ -486,14 +486,14 @@ impl Device for GbSerial {
     }
 }
 
-impl crate::machine::Instance for GbSerial {}
+impl rsemu_core::machine::Instance for GbSerial {}
 
 /// Bind [`CLASS`] into the machine graph.
 ///
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| {
         Ok(Arc::new(GbSerial::from_props(props)?))
     })
@@ -501,8 +501,8 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 
 /// What the validator should know about `gb.serial`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS.name)
         .prop(PropSchema::new("link", ValueKind::Str).values(&["none"]))
         .port(IRQ_PIN, PortDir::Out)

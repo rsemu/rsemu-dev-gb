@@ -8,13 +8,13 @@ use alloc::boxed::Box;
 /// written against (`docs/split/design.md` §2.5).
 #[cfg(all(feature = "cpu-sm83", feature = "dev-gb"))]
 mod catalog {
-    use crate::core::{Registry, Result};
-    use crate::machine::{Bindings, Catalog, ClassTable};
+    use rsemu_core::machine::{Bindings, Catalog, ClassTable};
+    use rsemu_core::{Registry, Result};
 
     fn family() -> Catalog {
         let mut c = Catalog::new();
-        crate::cpu::sm83::register(&mut c).expect("the SM83 family composes");
-        crate::dev::gb::register(&mut c).expect("the Game Boy family composes");
+        rsemu_cpu_sm83::register(&mut c).expect("the SM83 family composes");
+        crate::register(&mut c).expect("the Game Boy family composes");
         c
     }
 
@@ -74,9 +74,9 @@ fn draining_a_silent_chip_appends_nothing() {
 #[cfg(all(feature = "cpu-sm83", feature = "dev-gb"))]
 #[test]
 fn recording_a_game_boy_does_not_change_it() {
-    use crate::core::clock::GlobalTime;
-    use crate::dev::gb::audio::capture;
-    use crate::machine::BuildOptions;
+    use crate::audio::capture;
+    use rsemu_core::clock::GlobalTime;
+    use rsemu_core::machine::BuildOptions;
 
     /// An SM83, a ROM, work RAM and the sound chip. No timer, so the frame
     /// sequencer never steps and the envelope holds — which is fine and in fact
@@ -126,8 +126,8 @@ fn recording_a_game_boy_does_not_change_it() {
     fn build(
         listening: bool,
     ) -> (
-        crate::machine::Machine,
-        alloc::sync::Arc<crate::core::HostObjects>,
+        rsemu_core::machine::Machine,
+        alloc::sync::Arc<rsemu_core::HostObjects>,
     ) {
         let image = rom();
         let mut options = BuildOptions::new()
@@ -138,7 +138,7 @@ fn recording_a_game_boy_does_not_change_it() {
             capture::install(&mut options).expect("the interception installs");
         }
         let registry = catalog::registry().expect("this build's registry");
-        let machine = crate::machine::build("gb-apu.machine", BOARD, &registry, &options)
+        let machine = rsemu_core::machine::build("gb-apu.machine", BOARD, &registry, &options)
             .expect("a board with a sound chip on it");
         let hosts = alloc::sync::Arc::clone(&options.realize.hosts);
         (machine, hosts)
@@ -159,7 +159,7 @@ fn recording_a_game_boy_does_not_change_it() {
         "4194304 / 128, resolved from the machine"
     );
     let mut stream =
-        crate::host::audio::AudioStream::new(Box::new(source), 48_000, SampleFormat::S16);
+        rsemu_core::host::audio::AudioStream::new(Box::new(source), 48_000, SampleFormat::S16);
     for _ in 0..STEPS {
         listened.run_for(step).expect("a frame");
         stream.pull();

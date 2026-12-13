@@ -8,7 +8,7 @@
 //! # The rate
 //!
 //! One frame every [`SAMPLE_DIVISOR`] crystal periods
-//! ([`dev::gb::apu`](crate::dev::gb::apu)), so a DMG at 4 194 304 Hz produces
+//! ([`dev::gb::apu`](crate::apu)), so a DMG at 4 194 304 Hz produces
 //! exactly 32 768 frames a second — an integer, unlike every rate on the NES,
 //! because the Game Boy's crystal is a power of two. It is still resolved from
 //! the machine's clock forest rather than written down here: the rate is a fact
@@ -26,7 +26,7 @@
 //! corner here would be inventing a measurement. When the chip grows one, it is
 //! one line in [`GbAudio::info`].
 //!
-//! [`Pole`]: crate::host::audio::Pole
+//! [`Pole`]: rsemu_core::host::audio::Pole
 //!
 //! # What the device does not offer
 //!
@@ -46,7 +46,7 @@
 //!
 //! # Getting hold of the APU
 //!
-//! Exactly as [`audio::nes::capture`](crate::dev::apu::audio::capture) gets hold of an
+//! Exactly as [`audio::nes::capture`](https://github.com/rsemu/rsemu-dev-nes/blob/master/src/apu/audio.rs) gets hold of an
 //! RP2A03, and for the same reason: `machine::build` hands back `Arc<dyn Device>`
 //! and `Device` keeps `Any` out of its supertrait chain on purpose. So the host
 //! takes its handle at the one moment the concrete type exists — construction —
@@ -56,8 +56,8 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::dev::gb::apu::{GbApu, SAMPLE_DIVISOR, SAMPLE_RATE};
-use crate::host::audio::{AudioSource, SampleFormat, StreamInfo, gcd};
+use crate::apu::{GbApu, SAMPLE_DIVISOR, SAMPLE_RATE};
+use rsemu_core::host::audio::{AudioSource, SampleFormat, StreamInfo, gcd};
 
 /// An [`AudioSource`] over a Game Boy's sound chip.
 #[derive(Debug)]
@@ -127,10 +127,10 @@ impl AudioSource for GbAudio {
 /// See the module docs: a seam, not a design.
 pub mod capture {
     use super::{Arc, GbApu, GbAudio, SAMPLE_DIVISOR};
-    use crate::core::error::Result;
-    use crate::core::hosts::{Captured, HostKind, HostObjects};
-    use crate::dev::gb::apu::CLASS;
-    use crate::machine::{BuildOptions, Machine};
+    use crate::apu::CLASS;
+    use rsemu_core::error::Result;
+    use rsemu_core::hosts::{Captured, HostKind, HostObjects};
+    use rsemu_core::machine::{BuildOptions, Machine};
 
     /// Replace `gb.apu`'s constructor in `options` with one that keeps a handle
     /// and switches recording on.
@@ -149,7 +149,7 @@ pub mod capture {
     ///
     /// # Errors
     ///
-    /// [`crate::core::Error::Config`] if something else has already claimed this
+    /// [`rsemu_core::Error::Config`] if something else has already claimed this
     /// build's capture table.
     pub fn install(options: &mut BuildOptions) -> Result<()> {
         let seen: Arc<Captured<GbApu>> =
@@ -204,19 +204,19 @@ pub mod capture {
     }
 }
 
-/// This adapter's [`AudioHook`](crate::host::audio::AudioHook): how a
+/// This adapter's [`AudioHook`](rsemu_core::host::audio::AudioHook): how a
 /// frontend finds the APU's sound without naming the family.
-pub const HOOK: crate::host::audio::AudioHook =
-    crate::host::audio::AudioHook::new("gb.apu", install_hook, take_hook);
+pub const HOOK: rsemu_core::host::audio::AudioHook =
+    rsemu_core::host::audio::AudioHook::new("gb.apu", install_hook, take_hook);
 
 /// [`HOOK`]'s `install`: only when somebody is listening. The interception's
 /// one effect on the machine is to switch the chip's `record` flag on, which
 /// the shipped machine files leave off, and a ring nobody drains is work for
 /// nothing. Nothing guest-visible either way.
 fn install_hook(
-    options: &mut crate::machine::BuildOptions,
-    request: &crate::host::audio::AudioRequest,
-) -> crate::core::error::Result<()> {
+    options: &mut rsemu_core::machine::BuildOptions,
+    request: &rsemu_core::host::audio::AudioRequest,
+) -> rsemu_core::error::Result<()> {
     if request.listening {
         capture::install(options)
     } else {
@@ -226,11 +226,11 @@ fn install_hook(
 
 /// [`HOOK`]'s `take`: the adapter, boxed.
 fn take_hook(
-    hosts: &crate::core::hosts::HostObjects,
-    machine: &crate::machine::Machine,
-) -> Option<alloc::boxed::Box<dyn crate::host::audio::AudioSource>> {
+    hosts: &rsemu_core::hosts::HostObjects,
+    machine: &rsemu_core::machine::Machine,
+) -> Option<alloc::boxed::Box<dyn rsemu_core::host::audio::AudioSource>> {
     capture::take(hosts, machine).map(|s| {
-        alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn crate::host::audio::AudioSource>
+        alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn rsemu_core::host::audio::AudioSource>
     })
 }
 

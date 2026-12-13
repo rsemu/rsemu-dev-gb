@@ -1,7 +1,7 @@
 //! Tests for the Game Boy adapter and, where the features allow it, for a
 //! whole Game Boy drawing a picture.
 
-use crate::host::display::{PixelFormat, Scanout, Surface};
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface};
 
 /// The Game Boy family composed alone, in the shape of the umbrella's
 /// `machine::catalog` free functions these tests were written against: a
@@ -9,12 +9,12 @@ use crate::host::display::{PixelFormat, Scanout, Surface};
 /// §2.5).
 #[cfg(all(feature = "machine-gameboy", feature = "std"))]
 mod catalog {
-    use crate::core::{Registry, Result};
-    use crate::machine::{BuildOptions, Catalog, CatalogEntry};
+    use rsemu_core::machine::{BuildOptions, Catalog, CatalogEntry};
+    use rsemu_core::{Registry, Result};
 
     fn family() -> Catalog {
         let mut c = Catalog::new();
-        crate::dev::gb::register(&mut c).expect("the Game Boy family composes");
+        crate::register(&mut c).expect("the Game Boy family composes");
         c
     }
 
@@ -39,7 +39,7 @@ mod catalog {
 #[cfg(feature = "dev-gb")]
 #[test]
 fn the_four_shades_are_grey_and_evenly_spaced() {
-    use crate::dev::gb::display::gb_rgb;
+    use crate::display::gb_rgb;
 
     assert_eq!(gb_rgb(0), [0xff, 0xff, 0xff]);
     assert_eq!(gb_rgb(1), [0xaa, 0xaa, 0xaa]);
@@ -62,8 +62,8 @@ fn the_four_shades_are_grey_and_evenly_spaced() {
 fn a_game_boy_frame_becomes_host_pixels() {
     use alloc::sync::Arc;
 
-    use crate::dev::gb::display::{GbScanout, gb_rgb};
-    use crate::dev::gb::ppu::{DOTS_PER_FRAME, GbPpu, lcdc};
+    use crate::display::{GbScanout, gb_rgb};
+    use crate::ppu::{DOTS_PER_FRAME, GbPpu, lcdc};
 
     let ppu = Arc::new(GbPpu::new());
 
@@ -118,8 +118,8 @@ fn a_game_boy_frame_becomes_host_pixels() {
 fn a_game_boy_converts_to_whatever_the_host_asked_for() {
     use alloc::sync::Arc;
 
-    use crate::dev::gb::display::GbScanout;
-    use crate::dev::gb::ppu::{DOTS_PER_FRAME, GbPpu, lcdc};
+    use crate::display::GbScanout;
+    use crate::ppu::{DOTS_PER_FRAME, GbPpu, lcdc};
 
     let ppu = Arc::new(GbPpu::new());
     // Every pixel colour index 3, which BGP $E4 leaves as shade 3: black, and
@@ -159,8 +159,8 @@ fn a_game_boy_converts_to_whatever_the_host_asked_for() {
 fn a_game_boy_boots_from_its_description_and_draws() {
     use alloc::collections::BTreeSet;
 
-    use crate::core::clock::GlobalTime;
-    use crate::dev::gb::display as gb;
+    use crate::display as gb;
+    use rsemu_core::clock::GlobalTime;
 
     /// `LD HL,$8000` … fill 256 bytes of tile data, fill the map, set BGP,
     /// LCDC on, then scroll `SCY` forever. Hand-assembled from Pan Docs'
@@ -192,7 +192,7 @@ fn a_game_boy_boots_from_its_description_and_draws() {
         0x18, 0xf9, //       JR   -7
     ];
 
-    let image = crate::dev::gb::cart::synthetic_image(2, 0x00, 0x00, PROGRAM);
+    let image = crate::cart::synthetic_image(2, 0x00, 0x00, PROGRAM);
     let entry = catalog::machine("gameboy").expect("machine-gameboy is on");
     let registry = catalog::registry().expect("a registry");
     let mut options = catalog::build_options().expect("build options");
@@ -202,7 +202,7 @@ fn a_game_boy_boots_from_its_description_and_draws() {
         "nothing has been built yet"
     );
     gb::capture::install(&mut options).expect("the bindings are intercepted");
-    let mut machine = crate::machine::build(entry.name, entry.source, &registry, &options)
+    let mut machine = rsemu_core::machine::build(entry.name, entry.source, &registry, &options)
         .expect("the gameboy description builds");
     let scanout = gb::capture::take(&options.realize.hosts).expect("the machine has an LCD");
 
@@ -263,7 +263,7 @@ fn a_game_boy_boots_from_its_description_and_draws() {
     let watched = machine.state_hash().expect("a state hash");
     let mut options = catalog::build_options().expect("build options");
     options.realize.media.insert("cart", image.as_slice());
-    let mut blind = crate::machine::build(entry.name, entry.source, &registry, &options)
+    let mut blind = rsemu_core::machine::build(entry.name, entry.source, &registry, &options)
         .expect("the gameboy description builds");
     blind
         .run_for(GlobalTime::from_nanos(period * 20))

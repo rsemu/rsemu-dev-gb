@@ -9,10 +9,10 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::core::device::{Device, ResetKind};
-use crate::core::props::Props;
-use crate::core::space::{MemAttrs, MemOps, RegionKind, RegionRef};
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::device::{Device, ResetKind};
+use rsemu_core::props::Props;
+use rsemu_core::space::{MemAttrs, MemOps, RegionKind, RegionRef};
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
 
 use super::apu::GbApu;
 use super::cart::{Cartridge, GbCart, Mapper, RTC_HZ, synthetic_image};
@@ -246,8 +246,8 @@ fn a_cartridge_with_ram_and_no_controller_has_nothing_to_enable_it_with() {
 
 #[test]
 fn battery_ram_is_published_for_a_front_end_and_plain_ram_is_not() {
-    use crate::core::device::ExportId;
-    use crate::core::nvram::BatteryRam;
+    use rsemu_core::device::ExportId;
+    use rsemu_core::nvram::BatteryRam;
     let cart = banked_cart(4, 0x03, 0x02); // MBC1+RAM+battery, 8 KiB
     let export = Device::export(&cart, ExportId::BATTERY_RAM).expect("a battery save");
     let ram = BatteryRam::from_export(&export).expect("carries a BatteryRam");
@@ -299,9 +299,9 @@ fn a_power_cycle_keeps_the_battery_clock_and_its_part_second() {
 }
 
 /// The battery save of an MBC3 with a clock: RAM, then the trailer.
-fn mbc3_save(cart: &GbCart) -> alloc::sync::Arc<crate::core::nvram::BatteryRam> {
-    use crate::core::device::ExportId;
-    use crate::core::nvram::BatteryRam;
+fn mbc3_save(cart: &GbCart) -> alloc::sync::Arc<rsemu_core::nvram::BatteryRam> {
+    use rsemu_core::device::ExportId;
+    use rsemu_core::nvram::BatteryRam;
     let export = Device::export(cart, ExportId::BATTERY_RAM).expect("a battery save");
     BatteryRam::from_export(&export).expect("carries a BatteryRam")
 }
@@ -436,7 +436,7 @@ fn the_mbc3_clock_counts_its_own_crystals_ticks() {
 fn the_clocks_next_event_is_answered_under_a_leaf_lock() {
     let cart = banked_cart(4, 0x10, 0x02);
     Device::advance_to(&cart, RTC_HZ / 4);
-    let slot = crate::core::sync::Mutex::new(());
+    let slot = rsemu_core::sync::Mutex::new(());
     let held = slot.lock();
     let next = Device::next_event_tick(&cart);
     drop(held);
@@ -1058,7 +1058,7 @@ fn the_window_starts_where_wy_met_ly_and_not_wherever_ly_passes_it() {
 
 #[test]
 fn an_oam_transfer_copies_a_page_over_160_machine_cycles() {
-    use crate::core::space::{AddressSpace, RamStore, Region};
+    use rsemu_core::space::{AddressSpace, RamStore, Region};
 
     let ppu = GbPpu::new();
     let space = Arc::new(AddressSpace::new("cpubus", 16));
@@ -1104,7 +1104,7 @@ fn an_oam_transfer_copies_a_page_over_160_machine_cycles() {
 /// `W+161` and expects `$FF`, and another on `W+162` and expects the byte.
 #[test]
 fn object_memory_is_blocked_for_the_transfers_hundred_and_sixty_cycles() {
-    use crate::core::space::{AddressSpace, RamStore, Region};
+    use rsemu_core::space::{AddressSpace, RamStore, Region};
 
     let ppu = GbPpu::new();
     let space = Arc::new(AddressSpace::new("cpubus", 16));
@@ -1146,7 +1146,7 @@ fn object_memory_is_blocked_for_the_transfers_hundred_and_sixty_cycles() {
 /// memory never becomes readable in between (Gekkio, `oam_dma_restart`).
 #[test]
 fn restarting_a_transfer_leaves_no_readable_cycle_in_between() {
-    use crate::core::space::{AddressSpace, RamStore, Region};
+    use rsemu_core::space::{AddressSpace, RamStore, Region};
 
     let ppu = GbPpu::new();
     let space = Arc::new(AddressSpace::new("cpubus", 16));
@@ -1246,11 +1246,11 @@ fn the_joypad_is_a_matrix_and_zero_means_pressed() {
 
 #[test]
 fn selecting_a_row_with_a_button_already_held_moves_the_request_line() {
-    use crate::core::wire::{Level, Wire, WireId, WireIdAllocator, WireSink, WireSource};
+    use rsemu_core::wire::{Level, Wire, WireId, WireIdAllocator, WireSink, WireSource};
 
     /// The level the line was last driven to.
     #[derive(Debug, Default)]
-    struct Last(crate::core::sync::Mutex<Option<bool>>);
+    struct Last(rsemu_core::sync::Mutex<Option<bool>>);
     impl WireSink for Last {
         fn set_level(&self, _src: WireId, _line: u32, level: Level) {
             *self.0.lock() = Some(level.is_high());
@@ -1572,9 +1572,9 @@ fn a_sound_unit_round_trips() {
 
 #[test]
 fn every_class_registers_binds_and_has_a_schema() {
-    let mut registry = crate::core::Registry::new();
+    let mut registry = rsemu_core::Registry::new();
     super::register_classes(&mut registry).expect("no collisions");
-    let mut bindings = crate::machine::Bindings::new();
+    let mut bindings = rsemu_core::machine::Bindings::new();
     super::bind(&mut bindings).expect("no collisions");
     let schemas = super::schemas();
     let names: Vec<&str> = schemas.iter().map(|s| s.class.as_str()).collect();
@@ -1706,7 +1706,7 @@ fn a_cartridge_powers_on_with_bank_one_at_4000_even_on_mbc5() {
 /// decode does (Gekkio, `oam_dma/sources`).
 #[test]
 fn a_transfer_from_above_dfff_reads_work_ram() {
-    use crate::core::space::{AddressSpace, RamStore, Region};
+    use rsemu_core::space::{AddressSpace, RamStore, Region};
 
     let ppu = GbPpu::new();
     let space = Arc::new(AddressSpace::new("cpubus", 16));
@@ -1778,7 +1778,7 @@ fn switching_the_lcd_on_lands_part_way_into_a_scan_that_reports_mode_zero() {
 /// three apertures in `cpubus`, and `cpubus` in the PPU's `Shared`.
 #[test]
 fn the_ppu_does_not_keep_the_bus_it_masters_alive() {
-    use crate::core::space::AddressSpace;
+    use rsemu_core::space::AddressSpace;
 
     let ppu = GbPpu::new();
     let space = Arc::new(AddressSpace::new("cpubus", 16));

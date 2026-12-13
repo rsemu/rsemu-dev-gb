@@ -25,7 +25,7 @@
 //! Two outputs: [`VBLANK_PIN`], high for the whole of mode 1, and [`STAT_PIN`],
 //! high whenever **any** of the four conditions `STAT` enables is true. Both are
 //! *levels*, and the CPU's pins latch their rising edges into `IF`
-//! ([`crate::cpu::sm83`]). That is not a modelling convenience — it is what
+//! ([`rsemu_cpu_sm83`](https://docs.rs/rsemu-cpu-sm83/latest/rsemu_cpu_sm83/)). That is not a modelling convenience — it is what
 //! hardware does, and it is where "STAT blocking" comes from: with both the
 //! mode-0 and mode-2 interrupts enabled, the line never falls between them, so
 //! the second raises nothing. Written as an edge on a wire, the behaviour is
@@ -103,18 +103,18 @@ use alloc::sync::{Arc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::core::device::{Device, DeviceClass, Initiator, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::Props;
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, Initiator, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::props::Props;
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, AddressSpace, MemAttrs, MemOps, MemResult, Region as MmioRegion, RegionRef,
     RequesterId,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireSource};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireSource};
 
 /// How many crystal periods one scanline takes.
 pub const DOTS_PER_LINE: u64 = 456;
@@ -1632,7 +1632,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register(reg: &mut rsemu_core::Registry) -> Result<()> {
     reg.add(&CLASS)
 }
 
@@ -1890,8 +1890,8 @@ impl Initiator for GbPpu {
 
 /// The machine layer's half: the controller needs the CPU's address space,
 /// because an OAM DMA reads through it.
-impl crate::machine::Instance for GbPpu {
-    fn bind(&self, ctx: &crate::machine::BindCtx<'_>) -> Result<()> {
+impl rsemu_core::machine::Instance for GbPpu {
+    fn bind(&self, ctx: &rsemu_core::machine::BindCtx<'_>) -> Result<()> {
         let space = ctx.space().ok_or_else(|| Error::Config {
             at: String::from(ctx.path()),
             message: String::from(
@@ -1912,14 +1912,14 @@ impl crate::machine::Instance for GbPpu {
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| Ok(Arc::new(GbPpu::from_props(props)?)))
 }
 
 /// What the validator should know about `gb.ppu`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir};
     ClassSchema::new(CLASS.name)
         .port(VBLANK_PIN, PortDir::Out)
         .port(STAT_PIN, PortDir::Out)

@@ -12,7 +12,7 @@
 //! Shade `0` is the lightest and `3` the darkest (Pan Docs, "LCD Monochrome
 //! Palettes"), and the four levels are evenly spaced, so `255`, `170`, `85`,
 //! `0` — `(3 - shade) * 85`, exactly the arithmetic
-//! [`sms_rgb`](crate::dev::sms::display::sms_rgb) does for the VDP's resistor ladder — is the
+//! [`sms_rgb`](https://github.com/rsemu/rsemu-dev-sms/blob/master/src/display.rs) does for the VDP's resistor ladder — is the
 //! plain rendering of what the controller emits.
 //!
 //! An original DMG's reflective STN panel is famously *green*, a Pocket's is
@@ -21,7 +21,7 @@
 //! chip. Picking one of them here would be inventing hardware for every host at
 //! once, so this adapter emits the greyscale and a front end that wants a tint
 //! applies one — the same division of labour that keeps
-//! [`palette`](crate::dev::ppu::palette) honest about there being no correct NES palette.
+//! [`palette`](https://github.com/rsemu/rsemu-dev-nes/blob/master/src/ppu/palette.rs) honest about there being no correct NES palette.
 //!
 //! # Getting hold of the controller
 //!
@@ -41,20 +41,20 @@
 //! ```
 //!
 //! **This is a seam, and it is marked as one**, exactly like
-//! [`nes::capture`](crate::dev::ppu::display::capture) and
-//! [`sms::capture`](crate::dev::sms::display::capture). It exists because `Device` has no
+//! [`nes::capture`](https://github.com/rsemu/rsemu-dev-nes/blob/master/src/ppu/display.rs) and
+//! [`sms::capture`](https://github.com/rsemu/rsemu-dev-sms/blob/master/src/display.rs). It exists because `Device` has no
 //! scanout hook yet; when it grows one, every line of [`capture`] deletes and
 //! nothing else here changes. The table belongs to the build rather than to the
 //! process, so two consoles built in one process do not swap screens.
 //!
 //! The buttons are **not** here. They travel through the record/replay input
-//! seam ([`pads`](crate::dev::gb::joypad::pads), channel `pad:gb-joypad`),
+//! seam ([`pads`](crate::joypad::pads), channel `pad:gb-joypad`),
 //! which a front end opens by name; this module is output only.
 
 use alloc::sync::Arc;
 
-use crate::dev::gb::ppu::{DOTS_PER_FRAME, GbPpu, SCREEN_HEIGHT, SCREEN_WIDTH};
-use crate::host::display::{PixelFormat, Scanout, Surface, SurfaceInfo};
+use crate::ppu::{DOTS_PER_FRAME, GbPpu, SCREEN_HEIGHT, SCREEN_WIDTH};
+use rsemu_core::host::display::{PixelFormat, Scanout, Surface, SurfaceInfo};
 
 /// One two-bit shade as host RGB: `0` white, `3` black, evenly spaced.
 ///
@@ -112,7 +112,7 @@ impl Scanout for GbScanout {
         // that reason — so this is exact integer arithmetic over the oscillator
         // forest and never a wall-clock measurement (`CLAUDE.md`,
         // determinism). It paces a host; it never drives guest time.
-        DOTS_PER_FRAME.saturating_mul(1_000_000_000) / crate::dev::gb::MASTER_HZ
+        DOTS_PER_FRAME.saturating_mul(1_000_000_000) / crate::MASTER_HZ
     }
 
     fn capture(&self, dst: &mut Surface) -> u64 {
@@ -145,24 +145,24 @@ impl Scanout for GbScanout {
 /// machine. See the module docs: a seam, not a design.
 pub mod capture {
     use super::{Arc, GbPpu, GbScanout};
-    use crate::core::error::Result;
-    use crate::core::hosts::{Captured, HostKind, HostObjects};
-    use crate::dev::gb::ppu::CLASS;
-    use crate::machine::BuildOptions;
+    use crate::ppu::CLASS;
+    use rsemu_core::error::Result;
+    use rsemu_core::hosts::{Captured, HostKind, HostObjects};
+    use rsemu_core::machine::BuildOptions;
 
     /// Replace `gb.ppu`'s constructor in `options` with one that keeps a
     /// handle, leaving every other class alone.
     ///
-    /// The one call a host makes between [`catalog::build_options`] and
+    /// The one call a host makes between [`Catalog::build_options`] and
     /// [`machine::build`]. Binding the class in a machine that does not use it
     /// costs nothing, so there is no "was it already bound?" case to get wrong.
     ///
-    /// [`catalog::build_options`]: crate::machine::catalog::build_options
-    /// [`machine::build`]: crate::machine::build
+    /// [`Catalog::build_options`]: rsemu_core::machine::Catalog::build_options
+    /// [`machine::build`]: rsemu_core::machine::build
     ///
     /// # Errors
     ///
-    /// [`crate::core::Error::Config`] if something else has already claimed this
+    /// [`rsemu_core::Error::Config`] if something else has already claimed this
     /// build's capture table, which would be a name collision between two host
     /// modules rather than anything a machine file can cause.
     pub fn install(options: &mut BuildOptions) -> Result<()> {
@@ -194,22 +194,24 @@ pub mod capture {
     }
 }
 
-/// This adapter's [`DisplayHook`](crate::host::display::DisplayHook): how a
+/// This adapter's [`DisplayHook`](rsemu_core::host::display::DisplayHook): how a
 /// frontend finds the LCD controller's picture without naming the family.
-pub const HOOK: crate::host::display::DisplayHook = crate::host::display::DisplayHook::new(
-    "gb.ppu",
-    crate::host::display::DisplayHook::VIDEO,
-    capture::install,
-    take_hook,
-);
+pub const HOOK: rsemu_core::host::display::DisplayHook =
+    rsemu_core::host::display::DisplayHook::new(
+        "gb.ppu",
+        rsemu_core::host::display::DisplayHook::VIDEO,
+        capture::install,
+        take_hook,
+    );
 
 /// [`HOOK`]'s `take`: the adapter, boxed.
 fn take_hook(
-    hosts: &crate::core::hosts::HostObjects,
-    _machine: &crate::machine::Machine,
-) -> Option<alloc::boxed::Box<dyn crate::host::display::Scanout>> {
-    capture::take(hosts)
-        .map(|s| alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn crate::host::display::Scanout>)
+    hosts: &rsemu_core::hosts::HostObjects,
+    _machine: &rsemu_core::machine::Machine,
+) -> Option<alloc::boxed::Box<dyn rsemu_core::host::display::Scanout>> {
+    capture::take(hosts).map(|s| {
+        alloc::boxed::Box::new(s) as alloc::boxed::Box<dyn rsemu_core::host::display::Scanout>
+    })
 }
 
 #[cfg(test)]

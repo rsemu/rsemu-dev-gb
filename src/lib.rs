@@ -1,4 +1,7 @@
 //! The Game Boy's chips (`dev-gb`).
+
+#![cfg(feature = "dev-gb")]
+
 //!
 //! Phase 4's *genericity proof* (`ROADMAP.md` §13): a machine that is not
 //! 6502-shaped, built out of the same core the NES was, with no change to
@@ -15,10 +18,10 @@
 //! | `LY` and `STAT` read at an arbitrary cycle | sync-on-access, and a quantum bounded by the device's next event |
 //! | VRAM that reads `$FF` during mode 3 | nothing at all: it is the device's own `MemOps` |
 //!
-//! [`Device::region`]: crate::core::Device::region
-//! [`Initiator`]: crate::core::device::Initiator
-//! [`core::wire`]: crate::core::wire
-//! [`core::clock`]: crate::core::clock
+//! [`Device::region`]: rsemu_core::Device::region
+//! [`Initiator`]: rsemu_core::device::Initiator
+//! [`core::wire`]: rsemu_core::wire
+//! [`core::clock`]: rsemu_core::clock
 //!
 //! # The modules
 //!
@@ -31,7 +34,7 @@
 //! | [`joypad`] | the eight-button matrix at `$FF00` |
 //! | [`serial`] | the link port, which is also how a test ROM reports its result |
 //!
-//! The CPU is [`crate::cpu::sm83`], under its own feature: a machine is a
+//! The CPU is [`rsemu_cpu_sm83`](https://docs.rs/rsemu-cpu-sm83/latest/rsemu_cpu_sm83/), under its own feature: a machine is a
 //! *feature set*, and a build that wants only the chips can have only the chips.
 //!
 //! # The oscillators
@@ -57,7 +60,6 @@
 //! Reference* for sub-instruction timing. No emulator source of any licence was
 //! consulted (`ROADMAP.md` §1).
 
-#![cfg(feature = "dev-gb")]
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -65,29 +67,6 @@ extern crate alloc;
 
 /// Package version of this crate, for recording the build alongside a snapshot.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// Path-preserving imports (rsemu docs/split/design.md §1.1). The code here
-// moved out of the rsemu monolith and still names `crate::core::…`,
-// `crate::dev::…` and so on; these resolve those paths to the crates that
-// hold them now. Transitional: the paths can be rewritten to the direct form
-// at leisure.
-#[allow(unused_imports)]
-use rsemu_core as core;
-#[allow(unused_imports)]
-use rsemu_core::host;
-#[allow(unused_imports)]
-use rsemu_core::machine;
-#[allow(unused_imports)]
-pub(crate) mod cpu {
-    #[cfg(feature = "rsemu-cpu-sm83")]
-    pub(crate) use rsemu_cpu_sm83 as sm83;
-}
-#[allow(unused_imports)]
-pub(crate) mod dev {
-    pub(crate) use crate as gb;
-    pub(crate) use rsemu_core::dev::*;
-    pub(crate) use rsemu_core::dt::fdt;
-}
 
 pub mod apu;
 pub mod audio;
@@ -113,7 +92,7 @@ pub use ppu::{GbPpu, Mode, SCREEN_HEIGHT, SCREEN_WIDTH};
 pub use serial::GbSerial;
 pub use timer::GbTimer;
 
-use crate::core::error::Result;
+use rsemu_core::error::Result;
 
 /// The console's crystal, in hertz.
 ///
@@ -127,14 +106,14 @@ pub const MASTER_HZ: u64 = 4_194_304;
 pub mod machines;
 
 /// Register the Game Boy family with a
-/// [`Catalog`](crate::machine::Catalog), under the family key `dev-gb`: its
+/// [`Catalog`](rsemu_core::machine::Catalog), under the family key `dev-gb`: its
 /// classes, bindings, schemas and snapshot migrations (`docs/split/design.md`
 /// §2.1). A second call is a no-op.
 ///
 /// # Errors
 ///
 /// If another family already claimed one of the classes or migration steps.
-pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
+pub fn register(c: &mut rsemu_core::machine::Catalog) -> rsemu_core::Result<()> {
     c.versioned_family("dev-gb", crate::VERSION, |c| {
         c.add_classes(register_classes, bind, schemas())?;
         c.add_pad_hook(joypad::pads::HOOK);
@@ -149,9 +128,9 @@ pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
 ///
 /// # Errors
 ///
-/// [`crate::core::Error::Config`] if a name is already taken, which means two features
+/// [`rsemu_core::Error::Config`] if a name is already taken, which means two features
 /// collided.
-pub fn register_classes(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register_classes(reg: &mut rsemu_core::Registry) -> Result<()> {
     cart::register(reg)?;
     ppu::register(reg)?;
     timer::register(reg)?;
@@ -166,7 +145,7 @@ pub fn register_classes(reg: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// As [`register`].
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     cart::bind(bindings)?;
     ppu::bind(bindings)?;
     timer::bind(bindings)?;
@@ -178,7 +157,7 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 
 /// What the validator should know about every Game Boy class.
 #[must_use]
-pub fn schemas() -> alloc::vec::Vec<crate::machine::validate::ClassSchema> {
+pub fn schemas() -> alloc::vec::Vec<rsemu_core::machine::validate::ClassSchema> {
     alloc::vec![
         cart::schema(),
         ppu::schema(),

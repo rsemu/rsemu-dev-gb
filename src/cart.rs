@@ -21,7 +21,7 @@
 //! resolves reads and writes to the *same* region, and here they have to go to
 //! different places. A rebasable `Rom` alias at `$0000-$7FFF` would swallow the
 //! bank-select writes (`RomWrite::Ignore`) or fault on them (`RomWrite::Fault`);
-//! neither is a Game Boy. So the windows are [`Region::io`](crate::core::space::Region::io)
+//! neither is a Game Boy. So the windows are [`Region::io`](rsemu_core::space::Region::io)
 //! regions and the bank
 //! arithmetic is one add on the read path, with the bank base kept in an atomic
 //! so no lock is taken to read a byte of ROM.
@@ -93,20 +93,20 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::core::device::{
+use rsemu_core::device::{
     Device, DeviceClass, Export, ExportId, PropertySpec, RealizeCtx, ResetKind,
 };
-use crate::core::error::{BusError, Error, Result};
-use crate::core::nvram::{BatteryRam, BatteryTrailer};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::nvram::{BatteryRam, BatteryTrailer};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, MemAttrs, MemOps, MemResult, RamStore, Region as MmioRegion, RegionRef,
     RomStore,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicBool, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicBool, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
 
 /// The cartridge RTC's crystal, in hertz. A standard 32.768 kHz watch can.
 pub const RTC_HZ: u64 = 32_768;
@@ -1155,7 +1155,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(reg: &mut crate::core::Registry) -> Result<()> {
+pub fn register(reg: &mut rsemu_core::Registry) -> Result<()> {
     reg.add(&CLASS)
 }
 
@@ -1322,21 +1322,21 @@ impl Device for GbCart {
     }
 }
 
-impl crate::machine::Instance for GbCart {}
+impl rsemu_core::machine::Instance for GbCart {}
 
 /// Bind [`CLASS`] into the machine graph.
 ///
 /// # Errors
 ///
 /// If the class name is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS.name, |props| Ok(Arc::new(GbCart::from_props(props)?)))
 }
 
 /// What the validator should know about `gb.cart`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PropSchema};
     ClassSchema::new(CLASS.name)
         .prop(PropSchema::new("rom", ValueKind::Media).required())
         .region(ROM_REGION)
