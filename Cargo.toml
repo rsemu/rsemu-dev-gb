@@ -34,7 +34,7 @@ exclude = [
 ]
 
 [dependencies]
-rsemu-core = { version = "0.2.3", default-features = false }
+rsemu-core = { version = "0.2.3", default-features = false, optional = true }
 rsemu-cpu-sm83 = { version = "0.2", default-features = false, optional = true }
 
 [features]
@@ -55,7 +55,7 @@ cpu-sm83 = ["rsemu-cpu-sm83", "rsemu-cpu-sm83/cpu-sm83"]
 # MBC2, MBC3 (real-time clock included, on the cartridge's own crystal) and
 # MBC5; the joypad matrix; and the serial port, which is how a headless test ROM
 # reports its result. `no_std + alloc` and dependency-free.
-dev-gb = []
+dev-gb = ["dep:rsemu-core"]
 
 # The Game Boy as a machine (machines/gameboy.machine plus the classes it
 # names). `rsemu run gameboy --cart tetris.gb`. Phase 4's genericity proof:
@@ -64,7 +64,7 @@ machine-gameboy = ["cpu-sm83", "dev-gb"]
 
 # Pulls in `std`. Without it the crate is `no_std + alloc`, which CI builds on
 # every commit — the emulation core must never depend on `std` (ROADMAP.md §0).
-std = ["rsemu-core/std", "rsemu-cpu-sm83?/std"]
+std = ["rsemu-core?/std", "rsemu-cpu-sm83?/std"]
 
 # The optional dependency on `rsemu-cpu-sm83`, turned on by the features that need it.
 rsemu-cpu-sm83 = ["dep:rsemu-cpu-sm83"]
