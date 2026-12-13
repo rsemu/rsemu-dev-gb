@@ -382,7 +382,7 @@ const MOONEYE_FAIL: [u8; 6] = [0x42; 6];
 /// `ROADMAP.md` §0 asks for a ledger that **only ever shrinks**, and for the
 /// reason to be stated rather than implied. Anything failing that is *not* here
 /// fails the test, so a regression in a passing ROM is a build break while the
-/// seven below stay measured rather than hidden.
+/// remaining failures stay visible.
 ///
 /// Three of them are the same fact: rsemu ships no boot ROM, because the DMG's
 /// is 256 bytes of Nintendo's copyrighted code and vendoring it is not ours to
@@ -406,36 +406,6 @@ const MOONEYE_LEDGER: &[(&str, &str)] = &[
         "no boot ROM: this measures the serial shift clock's phase against \
          the divider at handover, which is a consequence of how long the \
          boot ROM ran rather than a value anything publishes.",
-    ),
-    (
-        "ppu/intr_2_mode0_timing_sprites.gb",
-        "the mode-3 object penalty is Pan Docs' documented approximation — \
-         six dots each and up to five more for the first object in a \
-         background tile — rather than a fetcher simulation. The ROM \
-         tabulates 34 object configurations against the machine cycle mode 0 \
-         arrives on, and the split is informative: its whole *count* column \
-         — one to ten objects at x=0, costing 2 4 5 7 8 10 11 13 14 16 \
-         machine cycles — comes out exactly right, so the eleven-and-six \
-         rule and the phase are both right. Its *alignment* column does not: \
-         ten objects at an x of 1, 5, 6 or 7 modulo 8 want a first-object \
-         penalty this formula does not produce — 11, and at least 7, against \
-         the 10 and 6 it gives. Four residues out of eight is a fetcher, not \
-         a constant, and guessing one to make the table line up is the fit \
-         `ROADMAP.md` §0 forbids.",
-    ),
-    (
-        "ppu/lcdon_timing-GS.gb",
-        "the first line after the LCD is switched on is modelled to the \
-         machine cycle (`ppu::LCD_ON_SKIP`, and the scan reporting mode 0), \
-         which is what `stat_lyc_onoff` needs and what this ROM's LY column \
-         says. Its STAT and memory-gate columns disagree with each other by \
-         one machine cycle unless the controller comes up on a *half*-cycle \
-         boundary — its own header says the PPU is late by 2 T-cycles — and \
-         this timeline is quantised to the CPU's machine cycle.",
-    ),
-    (
-        "ppu/lcdon_write_timing-GS.gb",
-        "the same 2-T-cycle phase as `lcdon_timing`.",
     ),
     (
         "timer/rapid_toggle.gb",
@@ -558,7 +528,7 @@ fn mooneye_acceptance_on_the_shipped_machine() {
     );
     // The number is the measurement `ROADMAP.md` §0 asks for; the assertion is
     // the ledger it also asks for. Only *unexplained* failures fail the test,
-    // so the seven arguments in `MOONEYE_LEDGER` stay visible rather than
+    // so the entries in `MOONEYE_LEDGER` stay visible rather than
     // hidden, and a ROM that stops passing is a build break.
     assert!(
         failed.is_empty(),

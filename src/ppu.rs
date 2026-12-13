@@ -66,9 +66,9 @@
 //!   hardware. Per-*line* effects — the status bars and parallax that a mode-0
 //!   `STAT` interrupt produces — work correctly, because the interrupt fires
 //!   before the next line is drawn.
-//! * **The mode-3 penalty for objects** is Pan Docs' documented approximation,
-//!   not a fetcher simulation. Right on average and wrong per case, which is
-//!   what `ppu/intr_2_mode0_timing_sprites` measures.
+//! * **Object fetches** use the penalty algorithm in Pan Docs, *Rendering*.
+//!   The set of objects and the background/window alignment are sampled
+//!   once per line along with the rest of the rendering state.
 //! * **`STAT`'s DMG write bug** — writing `STAT` briefly reads all conditions as
 //!   true and can raise a spurious interrupt.
 //! * **The first line after the LCD is switched on** is modelled to the machine
@@ -78,10 +78,9 @@
 //!
 //! # What is modelled and was not obvious
 //!
-//! * **The mode a program reads lags the controller's own by a machine cycle**
-//!   ([`MODE_VISIBLE_LAG`]). The `STAT` interrupt conditions come off the
-//!   controller's; `STAT`'s mode bits and the two memory gates come off it
-//!   registered.
+//! * **The CPU samples the preceding dot's mode** ([`MODE_VISIBLE_LAG`]).
+//!   The interrupt conditions follow the controller directly. The VRAM and
+//!   OAM read and write enables switch at different points in that handoff.
 //! * **The `LY == LYC` comparator is a latch with a clock**, and the clock stops
 //!   with the LCD.
 //! * **Entering vertical blanking asserts the object-scan condition too**, at
@@ -143,29 +142,20 @@ pub const OAM_SCAN_DOTS: u64 = 80;
 /// The shortest mode 3 can be: no scroll, no window, no objects.
 pub const MODE3_MIN_DOTS: u64 = 172;
 
-/// How far the mode the *CPU* can see lags the one the controller is in.
+/// How far the CPU's sample of the mode trails the controller, in dots.
 ///
-/// One machine cycle. The controller's own mode signal drives the `STAT`
-/// interrupt conditions and the fetcher; what reaches `STAT`'s mode bits and the
-/// video/object memory gates is that signal registered, so it arrives four dots
-/// later. Both halves are measured, and they disagree by exactly this:
+/// A read on the very dot of a transition still sees the old mode. The
+/// interrupt sees the transition immediately. Thus for the aligned edges in
+/// Gekkio's `intr_2_0_timing` and `intr_2_mode0_timing` the first read of the
+/// new mode is a whole machine cycle later. The two differ by only one dot
+/// when mode 3 ends one dot before a CPU access, as it can with objects.
+/// For example, a transfer extended by 11 dots ends at dot 263. A read at
+/// 264 sees HBlank, just as `intr_2_mode0_timing_sprites` measures. A fixed
+/// four-dot delay would incorrectly carry that read into the next cycle.
 ///
-/// * `intr_2_0_timing` times the mode-2 `STAT` interrupt against the mode-0
-///   `STAT` interrupt and puts them 63 machine cycles apart, which is
-///   `(80 + 172) / 4` — the *unlagged* boundaries.
-/// * `intr_2_mode3_timing`, `intr_2_mode0_timing` and `intr_2_oam_ok_timing`
-///   time the same mode-2 interrupt against a **read** — of `STAT`'s mode bits
-///   in the first two, of object memory in the third — and put the change one
-///   machine cycle later than that.
-///
-/// Reading the mode bits and reading object memory give the same answer, which
-/// is what says the lag is one registered signal rather than a quirk of the
-/// `STAT` register: the gate and the register are downstream of the same latch.
-/// `hblank_ly_scx_timing` then pins `LY` as *not* lagging — it times the mode-0
-/// interrupt against an `LY` read and the unlagged numbers are the ones that
-/// fit — so this is the mode signal alone and not a general skew between the two
-/// chips.
-pub const MODE_VISIBLE_LAG: u64 = 4;
+/// This samples the mode alone. `LY` changes on the line boundary itself
+/// (Gekkio's `hblank_ly_scx_timing` and `lcdon_timing`).
+pub const MODE_VISIBLE_LAG: u64 = 1;
 
 /// How far into line 0 the controller is when the LCD is switched on.
 ///
@@ -467,7 +457,7 @@ impl Engine {
     ///
     /// The controller's own signal, which is what drives the `STAT` interrupt
     /// conditions. What a program *reads* is [`visible_mode`](Engine::visible_mode),
-    /// one machine cycle behind.
+    /// sampled just before the transition.
     fn mode(&self) -> Mode {
         if !self.lcd_on() {
             // With the LCD off the controller reports mode 0 and nothing is
@@ -477,11 +467,7 @@ impl Engine {
         Engine::mode_at(self.ly, self.dot, self.mode3_len)
     }
 
-    /// The mode a program sees: in `STAT`'s bottom two bits, and in whether
-    /// video and object memory answer.
-    ///
-    /// [`MODE_VISIBLE_LAG`] behind [`mode`](Engine::mode), which is measured
-    /// rather than assumed — see that constant.
+    /// The mode sampled for the low bits of `STAT`. See [`MODE_VISIBLE_LAG`].
     fn visible_mode(&self) -> Mode {
         if !self.lcd_on() {
             return Mode::HBlank;
@@ -494,10 +480,8 @@ impl Engine {
         let (ly, dot) = if self.dot >= MODE_VISIBLE_LAG {
             (self.ly, self.dot - MODE_VISIBLE_LAG)
         } else {
-            // Borrowing into the previous line. Its mode-3 length is not known
-            // any more, but the only dots reachable here are its last four, and
-            // hardware's mode 3 never runs past dot 369, so they are mode 0
-            // whatever it was.
+            // The preceding line's final dot is always in blanking. The
+            // old transfer length is immaterial, even if it was extended.
             let ly = if self.ly == 0 {
                 (LINES_PER_FRAME - 1) as u8
             } else {
@@ -549,7 +533,12 @@ impl Engine {
     /// With the LCD off it does nothing at all, which is the whole point.
     fn update_lyc(&mut self) {
         if self.lcd_on() {
-            self.lyc_match = self.visible_ly() == self.lyc;
+            // As a new scan starts, LY has changed but the comparator has
+            // yet to sample it. Both the old and the new comparison read
+            // clear on this edge (Gekkio's lcdon_timing, both LYC columns).
+            // LY already reads zero before the frame wraps to line zero.
+            let scan_start = (1..VBLANK_LINE).contains(&self.ly) && self.dot < MODE_VISIBLE_LAG;
+            self.lyc_match = !scan_start && self.visible_ly() == self.lyc;
         }
     }
 
@@ -605,40 +594,74 @@ impl Engine {
         self.lcd_on() && self.ly >= VBLANK_LINE
     }
 
+    // Gekkio's lcdon_timing and lcdon_write_timing probe the two strobes
+    // independently. The controller takes the read bus as soon as it needs
+    // it. Write protection follows the sampled mode. Both release the bus
+    // when the CPU sees HBlank. The first line after LCD enable skips the
+    // scan, so neither bus is taken until the CPU sees mode 3.
     fn vram_readable(&self) -> bool {
+        self.vram_writable() && (self.first_scan_after_on || self.mode() != Mode::Drawing)
+    }
+
+    fn vram_writable(&self) -> bool {
         self.visible_mode() != Mode::Drawing
     }
 
     fn oam_readable(&self) -> bool {
-        !matches!(self.visible_mode(), Mode::Drawing | Mode::OamScan) && !self.dma_blocking()
+        !self.dma_blocking()
+            && self.vram_readable()
+            && (self.first_scan_after_on || self.mode() != Mode::OamScan)
+    }
+
+    fn oam_writable(&self) -> bool {
+        // The scan releases its write inhibit before the drawing inhibit
+        // takes over. A write at their handoff lands, even though the CPU
+        // cannot read OAM there. DMA owns the bus across both phases.
+        !self.dma_blocking()
+            && match self.visible_mode() {
+                Mode::Drawing => false,
+                Mode::OamScan => self.mode() != Mode::OamScan,
+                _ => true,
+            }
     }
 
     // -- mode 3's length ----------------------------------------------------
 
     /// How long mode 3 will last on the line about to be drawn.
     ///
-    /// Pan Docs, *Rendering*: 172 dots minimum, plus `SCX & 7` for the pixels
-    /// discarded at the left edge, plus 6 when the window starts part-way
-    /// across, plus a per-object penalty. The object penalty is Pan Docs' own
-    /// approximation — 6 dots each, and up to 5 more for the first object
-    /// landing in a given background tile — rather than a fetcher simulation.
-    fn compute_mode3(&self) -> u64 {
+    /// Pan Docs, *Rendering*, “Mode 3 length” and “OBJ penalty algorithm”.
+    fn compute_mode3(&self, objects: &[Object]) -> u64 {
         let mut len = MODE3_MIN_DOTS + u64::from(self.scx & 7);
-        if self.window_visible_on_line() {
+        let window = self.window_visible_on_line();
+        if window {
             len += 6;
         }
-        if self.lcdc & lcdc::OBJ_ENABLE != 0 {
-            let objects = self.objects_on_line();
-            let mut last_tile = u16::MAX;
-            for obj in &objects {
-                let tile = (u16::from(obj.x).wrapping_add(u16::from(self.scx))) / 8;
-                if tile == last_tile {
-                    len += 6;
-                } else {
-                    len += 11 - u64::from(obj.x.wrapping_add(self.scx) & 7).min(5);
-                    last_tile = tile;
-                }
+        let mut last_tile = None;
+        for obj in objects {
+            // Selection for the ten-object limit tests Y only. An
+            // object beyond the right edge still occupies a slot, but
+            // the fetcher stops at screen pixel 160 (Pan Docs, Pixel FIFO).
+            let x = u16::from(obj.x);
+            if x >= SCREEN_WIDTH as u16 + 8 {
+                break;
             }
+            // Screen X is OAM X - 8 and the window starts at WX - 7.
+            // Only the first object in each tile has to wait for that
+            // tile's fetch. Every object then needs six dots of its own.
+            let in_window = window && x > u16::from(self.wx);
+            let pixel = if in_window {
+                x - u16::from(self.wx) - 1
+            } else {
+                x + u16::from(self.scx)
+            };
+            let tile = (in_window, pixel / 8);
+            if last_tile != Some(tile) {
+                // X=0 stalls the initial fetch regardless of fine scroll.
+                let offset = if x == 0 { 0 } else { pixel & 7 };
+                len += 5u64.saturating_sub(u64::from(offset));
+                last_tile = Some(tile);
+            }
+            len += 6;
         }
         // Mode 0 must still exist: hardware's mode 3 never runs past dot 369.
         len.min(DOTS_PER_LINE - OAM_SCAN_DOTS - 4)
@@ -686,7 +709,7 @@ impl Engine {
     ///
     /// Called once, when mode 3 begins. See the module documentation for what
     /// that costs in fidelity and what it does not.
-    fn render_line(&mut self) {
+    fn render_line(&mut self, objects: &[Object]) {
         let ly = self.ly;
         if usize::from(ly) >= SCREEN_HEIGHT {
             return;
@@ -748,7 +771,7 @@ impl Engine {
             self.window_line = self.window_line.wrapping_add(1);
         }
 
-        if self.lcdc & lcdc::OBJ_ENABLE == 0 {
+        if objects.is_empty() {
             return;
         }
         let height: u8 = if self.lcdc & lcdc::OBJ_TALL != 0 {
@@ -756,13 +779,6 @@ impl Engine {
         } else {
             8
         };
-        let mut objects = self.objects_on_line();
-        // DMG priority: "the smaller the X coordinate, the higher the priority.
-        // When X coordinates are identical, the object located first in OAM
-        // has higher priority" (Pan Docs, *OAM*, "Drawing priority"). The scan
-        // already produced OAM order, so a *stable* ascending sort by `x` is
-        // exactly that order, highest priority first.
-        objects.sort_by_key(|o| o.x);
         // Which columns already have their object pixel. Walking front to back
         // and letting the first opaque pixel claim the column — rather than
         // painting back to front — is what makes the rule below expressible:
@@ -815,8 +831,11 @@ impl Engine {
     }
 
     /// The objects the OAM scan would select for the current line: the first ten
-    /// in OAM order whose rows overlap it.
+    /// in OAM order whose rows overlap it, then sorted for fetching.
     fn objects_on_line(&self) -> Vec<Object> {
+        if self.lcdc & lcdc::OBJ_ENABLE == 0 {
+            return Vec::new();
+        }
         let height: i16 = if self.lcdc & lcdc::OBJ_TALL != 0 {
             16
         } else {
@@ -841,6 +860,9 @@ impl Engine {
                 break;
             }
         }
+        // Only after selection, put them in fetch and DMG priority order.
+        // A stable sort preserves OAM order for ties (Pan Docs, OAM).
+        out.sort_by_key(|o| o.x);
         out
     }
 
@@ -880,8 +902,9 @@ impl Engine {
             if self.wy == self.ly {
                 self.window_active = true;
             }
-            self.mode3_len = self.compute_mode3();
-            self.render_line();
+            let objects = self.objects_on_line();
+            self.mode3_len = self.compute_mode3(&objects);
+            self.render_line(&objects);
         }
         if self.dot < DOTS_PER_LINE {
             return false;
@@ -998,7 +1021,7 @@ impl Engine {
                     // Not from the beginning of the line — see `LCD_ON_SKIP`.
                     self.dot = LCD_ON_SKIP;
                     self.first_scan_after_on = true;
-                    self.mode3_len = self.compute_mode3();
+                    self.mode3_len = self.compute_mode3(&self.objects_on_line());
                 }
                 // Switching the controller on starts the comparison clock, and
                 // switching it off stops it with the latch where it stands.
@@ -1117,9 +1140,8 @@ impl Shared {
     ///
     /// The event is reported on the **machine-cycle grid**: the first multiple
     /// of four dots at or after the boundary, not the boundary itself. Nearly
-    /// every boundary is on the grid already; the end of mode 3 is the one
-    /// that is not, because `SCX & 7` and the object penalties move it by
-    /// single dots.
+    /// every unscrolled mode boundary is on that grid. Object penalties,
+    /// fine scrolling and the mode latch can move a boundary by single dots.
     ///
     /// The only thing that can observe this chip is the CPU, and it looks once
     /// per machine cycle, so between two grid points nothing is observable and
@@ -1508,7 +1530,7 @@ impl MemOps for VideoRam {
         };
         self.shared.sync(attrs);
         let mut engine = self.shared.engine.lock();
-        if !attrs.debug && !engine.vram_readable() {
+        if !attrs.debug && !engine.vram_writable() {
             // Dropped, not faulted: the write really does go nowhere, and every
             // Game Boy program relies on that being harmless.
             return Ok(());
@@ -1555,7 +1577,7 @@ impl MemOps for ObjectRam {
         };
         self.shared.sync(attrs);
         let mut engine = self.shared.engine.lock();
-        if !attrs.debug && !engine.oam_readable() {
+        if !attrs.debug && !engine.oam_writable() {
             return Ok(());
         }
         let len = engine.oam.len();

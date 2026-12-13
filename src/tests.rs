@@ -749,24 +749,23 @@ fn video_ram_reads_as_ff_during_mode_three_and_not_otherwise() {
     ops.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
     assert_eq!(byte[0], 0x5a);
 
-    // The gate follows the mode the CPU sees, which is `MODE_VISIBLE_LAG`
-    // behind the one the controller is in — so mode 3 blocks video memory four
-    // dots after the controller enters it.
+    // The read bus passes to the controller before write protection starts.
     ppu.advance_by(ppu::OAM_SCAN_DOTS);
     assert_eq!(ppu.mode(), Mode::Drawing);
     ops.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
-    assert_eq!(byte[0], 0x5a, "not blocked for another machine cycle");
+    assert_eq!(byte[0], 0xff);
+    ops.write(0, &[0x23], MemAttrs::DEFAULT).expect("accepts");
+    assert_eq!(ppu.peek_vram(0), 0x23, "the last write reaches VRAM");
     ppu.advance_by(ppu::MODE_VISIBLE_LAG);
     ops.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
     assert_eq!(byte[0], 0xff, "blocked");
     // A write is dropped rather than faulting: the write really does go nowhere.
     ops.write(0, &[0x11], MemAttrs::DEFAULT).expect("accepts");
-    assert_eq!(ppu.peek_vram(0), 0x5a);
+    assert_eq!(ppu.peek_vram(0), 0x23);
 
-    // A debugger sees through the blocking, because a monitor showing the tile
-    // map during mode 3 should show the tile map (invariant 5).
+    // A debugger sees through the blocking (invariant 5).
     ops.read(0, &mut byte, MemAttrs::DEBUG).expect("answers");
-    assert_eq!(byte[0], 0x5a);
+    assert_eq!(byte[0], 0x23);
 }
 
 #[test]
@@ -777,7 +776,7 @@ fn object_memory_is_blocked_during_both_the_scan_and_the_drawing() {
     let ops = io(&region);
     let mut byte = [0u8; 1];
     assert_eq!(ppu.mode(), Mode::OamScan);
-    // One machine cycle behind the controller, so the gate closes four dots in.
+    // Both strobes are blocked once the mode has been sampled.
     ppu.advance_by(ppu::MODE_VISIBLE_LAG);
     ops.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
     assert_eq!(byte[0], 0xff);
@@ -787,13 +786,10 @@ fn object_memory_is_blocked_during_both_the_scan_and_the_drawing() {
     assert_eq!(byte[0], 0x5a);
 }
 
-/// The mode the CPU reads and the mode the controller is in are four dots
-/// apart, and the gates follow the one the CPU reads.
-///
-/// Measured rather than assumed — `ppu::MODE_VISIBLE_LAG` carries the argument
-/// and the Gekkio tests that pin each end of it.
+/// At a boundary STAT still reports the preceding mode. OAM reads are
+/// already blocked once the scan begins.
 #[test]
-fn the_mode_a_program_reads_is_one_machine_cycle_behind_the_controllers() {
+fn stat_samples_the_previous_dot_at_mode_transitions() {
     let ppu = lcd(0);
     let oam = Device::region(&ppu, ppu::OAM_REGION).expect("OAM");
     let oam = io(&oam);
@@ -805,14 +801,14 @@ fn the_mode_a_program_reads_is_one_machine_cycle_behind_the_controllers() {
     assert_eq!(ppu.mode(), Mode::OamScan);
     assert_eq!(read_mode(&ppu), Mode::VBlank.bits());
     oam.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
-    assert_eq!(byte[0], 0x00, "and object memory still answers");
+    assert_eq!(byte[0], 0xff, "the scan owns the read bus");
 
     ppu.advance_by(ppu::MODE_VISIBLE_LAG);
     assert_eq!(read_mode(&ppu), Mode::OamScan.bits());
     oam.read(0, &mut byte, MemAttrs::DEFAULT).expect("answers");
-    assert_eq!(byte[0], 0xff, "the gate follows the mode the program reads");
+    assert_eq!(byte[0], 0xff);
 
-    // And the same four dots at the other two boundaries of the line.
+    // The same ordering at the other two boundaries of the line.
     ppu.advance_by(ppu::OAM_SCAN_DOTS - ppu::MODE_VISIBLE_LAG);
     assert_eq!(ppu.mode(), Mode::Drawing);
     assert_eq!(read_mode(&ppu), Mode::OamScan.bits());
@@ -824,6 +820,80 @@ fn the_mode_a_program_reads_is_one_machine_cycle_behind_the_controllers() {
     assert_eq!(read_mode(&ppu), Mode::Drawing.bits());
     ppu.advance_by(ppu::MODE_VISIBLE_LAG);
     assert_eq!(read_mode(&ppu), Mode::HBlank.bits());
+}
+
+#[test]
+fn oam_writes_land_at_the_scan_handoffs_but_reads_stay_blocked() {
+    let ppu = lcd(0);
+    let region = Device::region(&ppu, ppu::OAM_REGION).expect("OAM");
+    let ops = io(&region);
+    let probe = |value, expected| {
+        ops.write(0, &[value], MemAttrs::DEFAULT).expect("write");
+        let mut byte = [0];
+        ops.read(0, &mut byte, MemAttrs::DEFAULT).expect("read");
+        assert_eq!(byte, [0xff]);
+        assert_eq!(ppu.peek_oam(0), expected);
+    };
+    ppu.advance_by(ppu::DOTS_PER_LINE);
+    probe(0x21, 0x21);
+    ppu.advance_by(4);
+    probe(0x22, 0x21);
+    ppu.advance_by(ppu::OAM_SCAN_DOTS - 4);
+    probe(0x23, 0x23);
+    ppu.advance_by(4);
+    probe(0x24, 0x23);
+}
+
+#[test]
+fn an_unaligned_end_of_drawing_is_visible_at_the_next_cpu_read() {
+    // A fine scroll and a sprite can each move a transition off the CPU
+    // grid. Every dot in a machine cycle must work, even across a tile.
+    for scroll in 0..8 {
+        let ppu = lcd(0);
+        ppu.write_register(0x03, scroll);
+        let end = ppu::OAM_SCAN_DOTS + ppu::MODE3_MIN_DOTS + u64::from(scroll);
+        ppu.advance_by(end / 4 * 4);
+        assert_eq!(ppu.read_register(0x01) & 3, Mode::Drawing.bits());
+        ppu.advance_by(4);
+        assert_eq!(ppu.read_register(0x01) & 3, Mode::HBlank.bits());
+    }
+}
+
+#[test]
+fn object_fetches_wait_once_per_tile_in_screen_order() {
+    let check = |xs: &[u8], scroll: u8, window: Option<u8>, penalty: u64| {
+        let ppu = lcd(0);
+        ppu.write_register(0x00, lcdc::LCD_ENABLE | lcdc::OBJ_ENABLE | lcdc::BG_ENABLE);
+        ppu.write_register(0x03, scroll);
+        if let Some(wx) = window {
+            ppu.write_register(0, ppu.read_register(0) | lcdc::WINDOW_ENABLE);
+            ppu.write_register(0x0b, wx);
+        }
+        for (slot, &x) in xs.iter().enumerate() {
+            ppu.poke_oam(slot as u64 * 4, 16);
+            ppu.poke_oam(slot as u64 * 4 + 1, x);
+        }
+        let end = ppu::OAM_SCAN_DOTS + ppu::MODE3_MIN_DOTS + u64::from(scroll) + penalty;
+        ppu.advance_by(end - 1);
+        assert_eq!(ppu.mode(), Mode::Drawing, "{xs:?}");
+        ppu.advance_by(1);
+        assert_eq!(ppu.mode(), Mode::HBlank, "{xs:?}");
+    };
+    // X=8 and X=10 share a background tile even when OAM interleaves
+    // another tile. The leftmost object encounters the fetch first.
+    check(&[10, 17, 8], 0, None, 11 + 6 + 10);
+    // The window starts at screen X=1. The objects on either side wait
+    // for separate fetches even though their background tile is the same.
+    check(&[8, 9], 0, Some(8), 6 + 11 + 11);
+    check(&[0], 5, None, 11);
+    check(&[167, 168], 0, None, 6);
+    // Ten offscreen objects occupy all ten slots before X is examined.
+    check(
+        &[168, 168, 168, 168, 168, 168, 168, 168, 168, 168, 8],
+        0,
+        None,
+        0,
+    );
 }
 
 #[test]
@@ -861,6 +931,13 @@ fn the_stat_line_is_the_or_of_whatever_is_enabled() {
     ppu.write_register(0x05, 2); // LYC
     assert_eq!(ppu.read_register(0x01) & stat::LYC_EQUAL, 0);
     ppu.advance_by(ppu::DOTS_PER_LINE * 2);
+    assert_eq!(ppu.read_register(0x04), 2);
+    assert_eq!(
+        ppu.read_register(0x01) & stat::LYC_EQUAL,
+        0,
+        "LY changes first"
+    );
+    ppu.advance_by(ppu::MODE_VISIBLE_LAG);
     assert_eq!(ppu.read_register(0x01) & stat::LYC_EQUAL, stat::LYC_EQUAL);
     // Bit 7 is not implemented and reads as one.
     assert_eq!(ppu.read_register(0x01) & 0x80, 0x80);
