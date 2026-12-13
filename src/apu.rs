@@ -498,6 +498,28 @@ impl Default for Engine {
 }
 
 impl Engine {
+    /// Pan Docs, *Power-Up Sequence*, DMG column of the hardware register
+    /// table. NR52 reads $F1: power and channel 1 are still on. Set just the
+    /// readable bits. Triggering the channel would restart the envelope at
+    /// full volume and play a fresh note on every reset.
+    fn post_boot_dmg() -> Self {
+        Self {
+            powered: true,
+            ch1: Square {
+                enabled: true,
+                duty_reg: 0x80, // NR11 reads $BF, including six write-only bits.
+                envelope: Envelope {
+                    reg: 0xf3,
+                    ..Envelope::default()
+                },
+                ..Square::default()
+            },
+            nr50: 0x77,
+            nr51: 0xf3,
+            ..Self::default()
+        }
+    }
+
     /// `NR52` as the guest reads it: power in bit 7, the four status bits in the
     /// low nibble, and the three unimplemented bits as ones.
     fn read_nr52(&self) -> u8 {
@@ -1102,7 +1124,7 @@ impl Device for GbApu {
         // `Machine::reset` does not rewind domains.
         let now = self.shared.tick.load(Ordering::Relaxed);
         let mut engine = self.shared.engine.lock();
-        *engine = Engine::default();
+        *engine = Engine::post_boot_dmg();
         self.shared.publish(&engine, now);
         drop(engine);
         self.shared.ring.lock().clear();

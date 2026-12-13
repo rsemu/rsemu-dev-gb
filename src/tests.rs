@@ -719,9 +719,7 @@ fn the_next_event_is_never_in_the_past_and_never_further_than_a_div_step() {
 #[test]
 fn a_reset_leaves_the_divider_where_a_boot_rom_would() {
     // `new` is the honest power-on state; `reset` is what a machine performs,
-    // and on a console that means "after the boot ROM has run". Pan Docs gives
-    // `DIV` as `$AB` at the handoff, and a game that seeds itself from `DIV`
-    // gets the same number every run without this.
+    // and on a console that means "after the boot ROM has run".
     let timer = GbTimer::new();
     assert_eq!(timer.counter(), 0, "power-on is zero");
     timer.reset(ResetKind::Cold);
@@ -732,6 +730,21 @@ fn a_reset_leaves_the_divider_where_a_boot_rom_would() {
     timer.write_register(3, 0x04);
     timer.advance_by(1);
     assert_eq!(timer.tima(), 0);
+
+    // The first DIV increment is 14 M-cycles from cartridge entry. Then
+    // every increment is 64 M-cycles away, even across a snapshot.
+    timer.advance_by(13 * 4 - 1);
+    assert_eq!(timer.div(), 0xab);
+    let restored = GbTimer::new();
+    round_trip(&timer, &restored, "timer");
+    for running in [&timer, &restored] {
+        running.advance_by(4);
+        assert_eq!(running.div(), 0xac);
+        running.advance_by(63 * 4);
+        assert_eq!(running.div(), 0xac);
+        running.advance_by(4);
+        assert_eq!(running.div(), 0xad);
+    }
 }
 
 #[test]
@@ -1502,6 +1515,60 @@ fn a_transfer_takes_its_time_and_shifts_in_ones() {
 }
 
 #[test]
+fn serial_transfers_count_free_running_edges_from_reset() {
+    // A reset can happen at an arbitrary tick in the domain.
+    const RESET: u64 = 219;
+    for (start, finish) in [(0, 3636), (48, 3636), (56, 4148), (500, 4148)] {
+        let link = GbSerial::new();
+        link.advance_to(RESET);
+        Device::reset(&link, ResetKind::Cold);
+        link.advance_to(RESET + start);
+        let region = Device::region(&link, super::serial::REGISTER_REGION).expect("registers");
+        io(&region)
+            .write(1, &[0x81], MemAttrs::DEFAULT)
+            .expect("start");
+        assert_eq!(Device::next_event_tick(&link), Some(RESET + finish));
+        link.advance_to(RESET + finish - 1);
+        assert_ne!(link.control() & 0x80, 0);
+        link.advance_to(RESET + finish);
+        assert_eq!(link.control() & 0x80, 0);
+    }
+}
+
+#[test]
+fn serial_phase_survives_an_idle_snapshot_restart_and_completion_overshoot() {
+    let link = GbSerial::new();
+    Device::reset(&link, ResetKind::Cold);
+    link.advance_to(123);
+    let restored = GbSerial::new();
+    round_trip(&link, &restored, "link");
+    for running in [&link, &restored] {
+        let region = Device::region(running, super::serial::REGISTER_REGION).expect("registers");
+        let start = || {
+            io(&region)
+                .write(1, &[0x81], MemAttrs::DEFAULT)
+                .expect("start")
+        };
+        start();
+        assert_eq!(Device::next_event_tick(running), Some(4148));
+        running.advance_to(600); // one edge has gone by
+        start();
+        assert_eq!(Device::next_event_tick(running), Some(4660));
+        running.advance_to(800);
+        let resumed = GbSerial::new();
+        round_trip(running, &resumed, "link");
+        assert_eq!(Device::next_event_tick(&resumed), Some(4660));
+        running.advance_to(5000); // skip past completion into the next bit
+        assert_eq!(Device::next_event_tick(running), None);
+        start();
+        assert_eq!(
+            Device::next_event_tick(running),
+            Some(4660 + TRANSFER_CLOCKS)
+        );
+    }
+}
+
+#[test]
 fn an_external_clock_transfer_never_completes_on_its_own() {
     // Which is what hardware does with no cable: the other console supplies the
     // clock, and there is no other console.
@@ -1535,6 +1602,23 @@ fn a_serial_link_round_trips_its_transcript() {
 // ---------------------------------------------------------------------------
 // The sound unit
 // ---------------------------------------------------------------------------
+
+#[test]
+fn sound_registers_at_cartridge_entry_match_the_dmg() {
+    let apu = GbApu::new();
+    Device::reset(&apu, ResetKind::Cold);
+    // Pan Docs, Power-Up Sequence. Read through the normal register masks.
+    assert_eq!(apu.read_register(0x01), 0xbf);
+    assert_eq!(apu.read_register(0x02), 0xf3);
+    assert_eq!(apu.read_register(0x14), 0x77);
+    assert_eq!(apu.read_register(0x15), 0xf3);
+    assert_eq!(apu.read_register(0x16), 0xf1);
+    apu.write_register(0x02, 0); // turning off the DAC clears the status
+    assert_eq!(apu.read_register(0x16), 0xf0);
+    Device::reset(&apu, ResetKind::Cold);
+    assert_eq!(apu.read_register(0x16), 0xf1);
+    round_trip(&apu, &GbApu::new(), "apu");
+}
 
 #[test]
 fn the_sound_unit_ignores_every_register_while_it_is_powered_down() {

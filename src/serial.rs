@@ -9,8 +9,8 @@
 //!
 //! With a cable attached, the two consoles shift into each other. With nothing
 //! attached — which is every case rsemu currently models — the line floats high,
-//! so the byte shifted *in* is `$FF`. The transfer still takes its eight bit
-//! periods and still raises the serial interrupt at the end, because the clock
+//! so the byte shifted *in* is `$FF`. The transfer still counts eight clock
+//! edges and raises the serial interrupt at the end, because the clock
 //! is the console's own.
 //!
 //! # Why a test harness cares
@@ -25,9 +25,10 @@
 //! # Time
 //!
 //! **Lazily advanced** (`ROADMAP.md` §4.2) on the crystal's domain. The internal
-//! clock is 8192 bits a second on a DMG, so a byte takes
-//! `4194304 / 8192 * 8` = [`TRANSFER_CLOCKS`] crystal periods, exactly — no
-//! rounding, because the ratio is an integer.
+//! clock runs continuously at 8192 bits a second on a DMG. At 4194304 crystal
+//! periods per second that gives one edge every 512 periods. Setting `SC`
+//! starts counting those edges wherever the clock happens to be. Completion
+//! comes on the eighth, up to [`TRANSFER_CLOCKS`] periods later.
 //!
 //! An *external*-clock transfer (`SC` bit 0 clear) with nothing on the other end
 //! never completes: the other console supplies the clock, and there is no other
@@ -69,11 +70,17 @@ pub const REGISTER_REGION: &str = "regs";
 /// The serial-interrupt output pin.
 pub const IRQ_PIN: &str = "irq";
 
-/// How many crystal periods one byte takes on the internal clock.
-///
-/// 8192 bits a second out of 4 194 304 periods a second is 512 periods a bit,
-/// and eight bits to the byte.
-pub const TRANSFER_CLOCKS: u64 = 512 * 8;
+/// Crystal periods per internal serial clock edge (Pan Docs, *Serial Data Transfer*).
+const BIT_CLOCKS: u64 = 512;
+
+/// Crystal periods in eight full bits, the longest wait for an internal transfer.
+pub const TRANSFER_CLOCKS: u64 = BIT_CLOCKS * 8;
+
+/// Crystal periods until the first internal edge at DMG ABC/MGB cartridge
+/// entry. Gekkio's Mooneye `serial/boot_sclk_align-dmgABCmgb.s` places the
+/// eighth edge at dot 4148 on the SM83's M-cycle grid. See the derivation
+/// in `docs/platforms/game-boy.md`.
+const POST_BOOT_EDGE: u64 = 4148 % BIT_CLOCKS;
 
 /// How many bytes of transcript are kept before the oldest are dropped.
 ///
@@ -86,13 +93,21 @@ pub const TRANSCRIPT_LIMIT: usize = 64 * 1024;
 struct Regs {
     /// `SB`.
     data: u8,
-    /// `SC`, low two bits only.
+    /// `SC`, bits 7 and 0 only.
     control: u8,
-    /// Crystal periods left in the transfer in flight, or zero when idle.
+    /// Countdown to the final edge while transferring on the internal
+    /// clock, or to its next edge while idle or externally clocked. Either
+    /// way the remainder modulo one bit preserves the phase in snapshots.
+    /// Older snapshots with a zero idle countdown start on an edge.
     remaining: u64,
 }
 
 impl Regs {
+    /// Periods since the last internal edge after advancing by `elapsed`.
+    fn phase_after(&self, elapsed: u64) -> u64 {
+        (elapsed % BIT_CLOCKS + BIT_CLOCKS - self.remaining % BIT_CLOCKS) % BIT_CLOCKS
+    }
+
     fn transferring(&self) -> bool {
         self.control & 0x80 != 0
     }
@@ -280,18 +295,19 @@ impl GbSerial {
             let mut regs = self.shared.regs.lock();
             let now = self.shared.tick.load(Ordering::Relaxed);
             let elapsed = target.saturating_sub(now);
-            let mut completed = false;
-            if regs.transferring() && regs.internal_clock() {
-                if elapsed >= regs.remaining {
-                    regs.remaining = 0;
-                    // Nothing on the other end of the cable, so the line floats
-                    // high and every bit shifted in is a one.
-                    regs.data = 0xff;
-                    regs.control &= !0x80;
-                    completed = true;
-                } else {
-                    regs.remaining -= elapsed;
-                }
+            let shifting = regs.transferring() && regs.internal_clock();
+            let completed = shifting && elapsed >= regs.remaining;
+            if shifting && !completed {
+                regs.remaining -= elapsed;
+            } else {
+                // Includes advancing past the final edge in a single step.
+                regs.remaining = BIT_CLOCKS - regs.phase_after(elapsed);
+            }
+            if completed {
+                // Nothing on the other end of the cable, so the line floats
+                // high and every bit shifted in is a one.
+                regs.data = 0xff;
+                regs.control &= !0x80;
             }
             self.shared.publish(&regs, target);
             completed
@@ -351,8 +367,13 @@ impl MemOps for SerialPort {
             let starting = *value & 0x80 != 0;
             let byte = regs.data;
             regs.control = *value & 0x81;
+            let window = if starting && regs.internal_clock() {
+                TRANSFER_CLOCKS
+            } else {
+                BIT_CLOCKS
+            };
+            regs.remaining = window - regs.phase_after(0);
             if starting {
-                regs.remaining = TRANSFER_CLOCKS;
                 // The transcript records the byte at the moment it *starts* to
                 // go out, not when the eight bit periods are up. That is the
                 // difference between a channel that keeps every character a
@@ -427,7 +448,10 @@ impl Device for GbSerial {
         // `Machine::reset` does not rewind domains.
         let now = self.shared.tick.load(Ordering::Relaxed);
         let mut regs = self.shared.regs.lock();
-        *regs = Regs::default();
+        *regs = Regs {
+            remaining: POST_BOOT_EDGE,
+            ..Regs::default()
+        };
         self.shared.publish(&regs, now);
         drop(regs);
         if kind == ResetKind::Cold {

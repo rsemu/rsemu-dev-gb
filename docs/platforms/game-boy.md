@@ -26,6 +26,35 @@ attribution burden at all.
 - The APU's frame sequencer is driven off the divider register, so `DIV` writes
   have audible side effects — a good test of the clock-domain design.
 
+## DMG cartridge entry
+
+The machine starts at `$0100` without a boot image.
+[Pan Docs](https://gbdev.io/pandocs/Power_Up_Sequence.html#hardware-registers)
+gives the initial register values, including the pending VBlank (`IF = $E1`,
+`IE = $00`) and powered sound unit (`NR52 = $F1`). The APU initializes
+the readable registers without triggering a new note.
+
+Two public hardware measurements from Gekkio's MIT-licensed Mooneye test
+suite also fix the clock phases to the precision of one SM83 machine cycle
+(four crystal periods) for DMG ABC and MGB.
+
+- The [divider measurement](https://github.com/Gekkio/mooneye-test-suite/blob/main/acceptance/boot_div-dmgABCmgb.s)
+  puts the first `$AC` read on the increment. The entry jump and its preceding
+  NOP take five cycles, the delay takes six, and the read takes three.
+  The counter at cartridge entry is therefore `$AC00 - 14 × 4 = $ABC8`
+  with bus accesses timestamped at the end of the machine cycle.
+- The [serial measurement](https://github.com/Gekkio/mooneye-test-suite/blob/main/acceptance/serial/boot_sclk_align-dmgABCmgb.s)
+  starts a byte at cycle 26. After one cycle for EI, 144 groups of seven
+  increments plus two more complete before the interrupt. That places
+  the eighth bit edge at `(26 + 1 + 144 × 7 + 2) × 4 = 4148` crystal
+  periods. The internal clock has a 512-period bit interval, so its first
+  edge is 52 periods after entry. Writing SC starts counting edges on
+  this running clock.
+
+The serial countdown preserves this phase in snapshots even when idle.
+An older snapshot with a zero idle countdown resumes on an edge. Transfers
+already in progress keep their recorded completion times.
+
 ## Battery saves
 
 ```sh

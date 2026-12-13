@@ -383,30 +383,7 @@ const MOONEYE_FAIL: [u8; 6] = [0x42; 6];
 /// reason to be stated rather than implied. Anything failing that is *not* here
 /// fails the test, so a regression in a passing ROM is a build break while the
 /// remaining failures stay visible.
-///
-/// The remaining three depend on the DMG boot ROM. We ship none because it
-/// contains Nintendo's copyrighted code (`ROADMAP.md` §1). These tests probe
-/// state beyond the documented post-boot register values supplied here.
-const MOONEYE_LEDGER: &[(&str, &str)] = &[
-    (
-        "boot_div-dmgABCmgb.gb",
-        "no boot ROM: the divider's visible byte is documented as $AB at \
-         handover and its low byte is not documented anywhere, so it starts \
-         at zero rather than guessed at. This ROM measures the low byte.",
-    ),
-    (
-        "boot_hwio-dmgABCmgb.gb",
-        "no boot ROM: this compares the whole I/O page against what a real \
-         boot ROM leaves behind, including registers whose handover values \
-         are not documented.",
-    ),
-    (
-        "serial/boot_sclk_align-dmgABCmgb.gb",
-        "no boot ROM: this measures the serial shift clock's phase against \
-         the divider at handover, which is a consequence of how long the \
-         boot ROM ran rather than a value anything publishes.",
-    ),
-];
+const MOONEYE_LEDGER: &[(&str, &str)] = &[];
 
 /// Whether `name` is on the ledger, and why.
 fn ledgered(name: &str) -> Option<&'static str> {

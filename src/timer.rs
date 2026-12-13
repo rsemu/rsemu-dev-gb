@@ -106,15 +106,13 @@ const RELOAD_DELAY: u8 = 4;
 /// What the internal counter holds when a DMG boot ROM hands control to the
 /// cartridge at `$0100`.
 ///
-/// Pan Docs' *Hardware Registers* table gives `DIV` as `$AB` at that moment on a
-/// DMG, and this counter is free-running from power-on — nothing can stop it —
-/// so a machine that skips the boot ROM has to start it here or every game that
-/// seeds itself from `DIV` gets the same "random" number on every run.
-///
-/// The **low** byte is not documented anywhere, so it is zero rather than
-/// guessed at: only the visible byte is a fact (`ROADMAP.md` §1 on facts versus
-/// somebody's implementation of them).
-pub const POST_BOOT_COUNTER: u16 = 0xab00;
+/// Pan Docs, *Power-Up Sequence*, gives `DIV = $AB`. Gekkio's DMG ABC/MGB
+/// measurement (`mooneye-test-suite/acceptance/boot_div-dmgABCmgb.s`)
+/// places the increment to `$AC` at M-cycle 14 after cartridge entry:
+/// five cycles for the header, six idle cycles and three for the read.
+/// With the SM83's end-of-M-cycle bus timestamps this is `$AC00` minus
+/// 14 M-cycles, to machine-cycle precision.
+pub const POST_BOOT_COUNTER: u16 = 0xac00 - 14 * 4;
 
 /// The bit of the internal counter that `TAC`'s low two bits select.
 ///
